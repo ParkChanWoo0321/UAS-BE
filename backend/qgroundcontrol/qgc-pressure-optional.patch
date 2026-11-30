@@ -1,0 +1,15 @@
+--- a/src/Utilities/Sensors/QGCSensors.cc
++++ b/src/Utilities/Sensors/QGCSensors.cc
+@@ -135,6 +135,12 @@ QGCPressure::QGCPressure(QObject* parent)
+     , _pressure(new QPressureSensor(this))
+     , _pressureFilter(std::make_shared<QGCPressureFilter>())
+ {
++    // The ground station may not have a pressure sensor.
++    if (QSensor::sensorsForType(QPressureSensor::sensorType).isEmpty()) {
++        qCDebug(QGCSensorsLog) << "No ground-station pressure backend is registered";
++        return;
++    }
++
+     connect(_pressure, &QPressureSensor::sensorError, this, [](int error) {
+         qCWarning(QGCSensorsLog) << Q_FUNC_INFO << "QPressure error:" << error;
+     });
