@@ -1,24 +1,26 @@
 # 선박 감지 학습
 
-프로젝트 백엔드를 실행하고 관제 콘솔 상단의 **선박 감지 학습**을 엽니다. 기본 주소는 `http://127.0.0.1:8765/#training`입니다.
+프로젝트 백엔드를 실행하고 관제 콘솔 상단의 **모델 학습**을 엽니다. 기본 주소는 `http://127.0.0.1:8765/#training`입니다.
 
 ## 첫 설치
 
-프로젝트 루트에서 CPU 학습 환경을 준비합니다. 기존 FastAPI 실행 환경과 별도로 설치합니다.
+수동 설치 시 프로젝트 루트에서 학습 가상환경을 만드세요. 아래는 CUDA 12.8을 지원하는 NVIDIA 드라이버가 설치된 Ubuntu PC의 예입니다. 다른 드라이버를 사용하는 경우 PyTorch 2.8.0에 맞는 설치 주소를 선택합니다. CPU 전용 환경은 아래 주소의 `cu128`을 `cpu`로 바꾸세요. [PyTorch 공식 배포 목록](https://pytorch.org/get-started/previous-versions/#v280)
 
 ```bash
 python3 -m venv backend/.training-venv
-backend/.training-venv/bin/python -m pip install --index-url https://download.pytorch.org/whl/cpu "torch==2.8.0" "torchvision==0.23.0"
+backend/.training-venv/bin/python -m pip install --index-url https://download.pytorch.org/whl/cu128 "torch==2.8.0" "torchvision==0.23.0"
 backend/.training-venv/bin/python -m pip install -r backend/training-requirements.txt
 ```
 
 기본 가중치는 기존 프로젝트의 `ChineseFishingVessel_ws/yolov8n.pt`입니다. 다른 위치에 둔 신뢰할 수 있는 기본 가중치를 사용하려면 백엔드를 실행할 때 `MARITIME_TRAINING_WEIGHTS`에 절대 경로를 지정합니다.
 
+학습과 모델 비교를 시작할 때 PyTorch로 실제 GPU 연산을 검사합니다. CUDA를 사용할 수 있으면 첫 번째 GPU를 선택하고, 사용할 수 없으면 CPU를 선택합니다. GPU 학습은 혼합 정밀도 호환성을 확인하며, 학습 이미지가 8장 이상이면 사용 가능한 GPU 메모리를 기준으로 배치 크기를 추정합니다. 실행 장치는 `/api/training/jobs/latest`의 `job.summary.device`에서 확인할 수 있습니다.
+
 ## 사진과 영상으로 학습하기
 
 1. **사진·영상 선택**에서 여러 파일을 선택하거나 **폴더 선택**을 사용합니다. 화면에서 배치 진행률과 실패한 파일을 확인할 수 있습니다. 파일 내용이 같은 중복 업로드는 건너뜁니다.
 2. 데이터셋에서 이미지를 열고 선박마다 박스를 그립니다. **라벨 저장하고 다음**을 누르거나, 배경 이미지는 **선박 없음으로 저장**을 누릅니다. 영상은 선박을 확인할 수 있도록 최대 32장으로 추출됩니다.
-3. 선박 박스를 저장한 이미지가 2장 이상이면 **학습 시작**을 눌러 로컬 CPU에서 YOLO를 학습합니다. 검토된 이미지 전체를 학습과 검증에 나눠 사용합니다. 주석을 수정해도 시작한 학습에는 시작 시점의 라벨이 사용됩니다.
+3. 선박 박스를 저장한 이미지가 2장 이상이면 **학습 시작**을 누릅니다. 검토된 이미지 전체를 학습과 검증에 나눠 사용합니다. 각 학습은 시작 시점에 저장한 라벨을 사용합니다.
 4. 완료 후 현재 모델의 **모델 다운로드**, **결과 CSV**, **학습 로그**를 확인합니다. 순찰 자동 촬영에도 현재 모델이 적용됩니다. 한 영상에만 선박 라벨이 있으면 같은 영상 안에서 시간순으로 나눠 검증합니다.
 
 기본 YOLO 가중치로 순찰하는 동안 기본 해안 월드의 선박에 대해서는 영상 분석을 함께 사용합니다. 이 방식으로 촬영한 기록은 **시뮬레이션 영상 분석**으로 표시합니다.

@@ -5,6 +5,8 @@ import signal
 import subprocess
 import time
 
+from .rendering import hardware_environment
+from .runtime_paths import qgroundcontrol_launcher
 from .sim_runtime import GAZEBO_LOCAL_IP, VEHICLE
 
 
@@ -32,13 +34,13 @@ def desktop_environment():
     return None
 
 
-def open_ground_control(log_dir):
+def open_ground_control(log_dir, *, lightweight=True):
     env = desktop_environment()
     if env is None:
         return None
-    launcher = Path.home() / ".local/bin/qgroundcontrol"
-    if not launcher.is_file():
-        LOG.info("QGroundControl launcher not found at %s", launcher)
+    launcher = qgroundcontrol_launcher()
+    if launcher is None:
+        LOG.info("QGroundControl launcher not found")
         return None
 
     try:
@@ -47,13 +49,15 @@ def open_ground_control(log_dir):
         if running.returncode == 0:
             return None
 
-        env = env.copy()
+        if not lightweight:
+            env = hardware_environment(env)
         env.setdefault("APPIMAGE_EXTRACT_AND_RUN", "1")
         if env.get("LANG"):
             # The web service may inherit the shell's LC_ALL, which overrides the desktop language.
             env["LC_ALL"] = env["LANG"]
         with (Path(log_dir) / "qgroundcontrol.log").open("ab") as log:
-            return subprocess.Popen(["nice", "-n", "10", str(launcher)], env=env, stdin=subprocess.DEVNULL,
+            command = ["nice", "-n", "10", str(launcher)] if lightweight else [str(launcher)]
+            return subprocess.Popen(command, env=env, stdin=subprocess.DEVNULL,
                                     stdout=log, stderr=subprocess.STDOUT, start_new_session=True)
     except (OSError, subprocess.SubprocessError):
         LOG.warning("Could not open QGroundControl for %s", log_dir, exc_info=True)
@@ -113,6 +117,8 @@ def open_gazebo_view(launcher, log_dir, finished, *, lightweight):
     command = [str(launcher), "exec", "env", f"GZ_IP={GAZEBO_LOCAL_IP}"]
     if lightweight:
         command.extend(["LP_NUM_THREADS=1", "QT_AUTO_SCREEN_SCALE_FACTOR=0", "nice", "-n", "10"])
+    else:
+        command.extend(["python3", "-B", str(Path(__file__).with_name("rendering.py"))])
     command.extend(["gz", "sim", "-g", "--verbose=3"])
     if lightweight:
         command.extend(["--gui-config", str(LIGHTWEIGHT_GUI), "--render-engine-gui", "ogre"])

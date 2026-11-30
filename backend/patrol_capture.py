@@ -33,13 +33,14 @@ def patrol_position(telemetry):
 
 
 class PatrolCapture:
-    def __init__(self, launcher, directory, run_id, log_dir, *, model=None):
+    def __init__(self, launcher, directory, run_id, log_dir, *, model=None, high_quality=False):
         self.launcher = launcher
         self.directory = directory
         self.run_id = run_id
         self.log_dir = Path(log_dir)
         self.status_file = self.log_dir / "patrol-camera-status.json"
         self.model = model or self._base_weights
+        self.high_quality = high_quality
         self.weights = None
         self.process = None
         self.retry_at = 0.0
@@ -54,9 +55,14 @@ class PatrolCapture:
         return Path(os.environ.get("MARITIME_TRAINING_WEIGHTS") or (bundled if bundled.is_file() else installed)).resolve()
 
     def _start(self, *, preflight=False):
-        args = [self.launcher, "exec", "env", "OMP_NUM_THREADS=1", "OPENBLAS_NUM_THREADS=1", "MKL_NUM_THREADS=1",
-                "nice", "-n", "8", "python3", "-B", CAMERA, str(self.directory), str(self.run_id),
-                str(self.weights), "--status-file", str(self.status_file)]
+        args = [self.launcher, "exec"]
+        if not self.high_quality:
+            args.extend(["env", "OMP_NUM_THREADS=1", "OPENBLAS_NUM_THREADS=1", "MKL_NUM_THREADS=1",
+                         "nice", "-n", "8"])
+        args.extend(["python3", "-B", CAMERA, str(self.directory), str(self.run_id), str(self.weights),
+                     "--status-file", str(self.status_file)])
+        if self.high_quality:
+            args.append("--high-quality")
         if preflight:
             args.append("--preflight")
         with (self.log_dir / "patrol-camera.log").open("ab") as log:
@@ -189,7 +195,7 @@ class PatrolCapture:
         if process.poll() is not None:
             return
         try:
-            process.wait(timeout=2)
+            process.wait(timeout=8 if self.high_quality else 2)
         except subprocess.TimeoutExpired:
             process.terminate()
             try:

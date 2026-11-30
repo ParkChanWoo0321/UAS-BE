@@ -27,7 +27,7 @@ let selected;
 let page = 0;
 let total = 0;
 const milestoneLabels = {
-  docker_ready: "Docker 준비 완료", gazebo_ready: "Gazebo 응답 확인",
+  docker_ready: "시뮬레이션 환경 준비 완료", gazebo_ready: "Gazebo 응답 확인",
   px4_ready: "PX4 연결", position_ready: "위치 확인", px4_checks_ready: "PX4 이륙 전 점검 통과",
   desktop_ready: "Gazebo 화면 실행 요청 처리", camera_ready: "카메라 영상 확인",
   model_ready: "감지 모델 실행 확인", capture_storage_ready: "촬영 시험 저장 완료",

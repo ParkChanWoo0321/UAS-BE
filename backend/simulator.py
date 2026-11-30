@@ -16,6 +16,7 @@ import pymysql
 from .desktop_views import open_gazebo_view, open_ground_control, stop_ground_control
 from .live_camera import FRAME_NAME
 from .patrol_capture import CAPTURE_CHECKS, CapturePreparationError, PatrolCapture
+from .runtime_paths import resolve_launcher
 from .sim_runtime import GAZEBO_LOCAL_IP
 
 LOG = logging.getLogger(__name__)
@@ -27,7 +28,7 @@ PREPARATION_TIMEOUT = 120
 ARMING_TIMEOUT = 35
 FLIGHT_CHECKS = ("px4_ready", "position_ready", "px4_checks_ready", "desktop_ready")
 CHECK_MESSAGES = {
-    "docker_ready": "Docker 실행 환경을 준비하지 못했어요.",
+    "docker_ready": "시뮬레이션 실행 환경을 준비하지 못했어요.",
     "gazebo_ready": "Gazebo 해안 월드의 응답을 확인하지 못했어요.",
     "px4_ready": "이 시뮬레이션의 PX4 연결을 확인하지 못했어요.",
     "position_ready": "PX4 위치 추정이 준비되지 않았어요.",
@@ -38,15 +39,6 @@ CHECK_MESSAGES = {
     "capture_storage_ready": "촬영 사진 또는 영상의 시험 저장에 실패했어요.",
     "authorization_saved": "MySQL에 이륙 승인 상태를 저장하지 못했어요.",
 }
-RENDERING_MODE_CHECK = """
-case "${LIBGL_ALWAYS_SOFTWARE:-}" in
-  1|true) echo software; exit 0 ;;
-esac
-case "${GALLIUM_DRIVER:-}" in
-  llvmpipe|softpipe) echo software ;;
-  *) echo default ;;
-esac
-"""
 
 
 class ControlError(Exception):
@@ -62,7 +54,7 @@ class PreflightError(ControlError):
 class Simulator:
     def __init__(self, store, launcher=None, setup=None, *, capture_directory=None, capture_enabled=None, capture_weights=None):
         self.store = store
-        self.launcher = Path(launcher or Path.home() / ".local/bin/maritime")
+        self.launcher = Path(launcher) if launcher is not None else resolve_launcher()
         self.setup = Path(setup or Path.home() / "maritime-setup")
         self.capture_directory = Path(capture_directory or self.setup / "captures")
         self.capture_enabled = capture_enabled
@@ -107,7 +99,7 @@ class Simulator:
             if (self.current and self.current["active"]) or self._marker():
                 raise ControlError("진행 중인 시뮬레이션을 종료한 뒤 다시 실행해 주세요.")
             if not self.launcher.is_file():
-                raise ControlError("설치된 maritime 실행 도구를 찾을 수 없어요.")
+                raise ControlError("시뮬레이션 실행 환경을 찾을 수 없어요. ROS 2 설치 또는 maritime 실행기를 확인해 주세요.")
             preflight = {
                 "stage": "checking", "step": "docker_ready",
                 "capture_required": self.capture_enabled is None or self.capture_enabled(),
@@ -121,8 +113,10 @@ class Simulator:
         with self.guard:
             run = self.current
             if not run or run["id"] != run_id or not run["active"] or self.stop_requested.is_set():
-                return False, None
-            return True, Path(run["log_dir"]) / FRAME_NAME if run["log_dir"] else None
+                return False, None, False
+            preflight = (run.get("telemetry") or {}).get("preflight") or {}
+            path = Path(run["log_dir"]) / FRAME_NAME if run["log_dir"] else None
+            return True, path, preflight.get("hardware_camera", False)
 
     def return_to_launch(self, run_id):
         with self.guard:
@@ -236,10 +230,10 @@ class Simulator:
         if self._marker() == logs and not finished.is_set():
             ready.with_suffix(".error").touch()
 
-    def _open_ground_control(self, logs, finished):
+    def _open_ground_control(self, logs, finished, lightweight):
         if self._marker() != logs or finished.is_set():
             return
-        ground_control = open_ground_control(logs)
+        ground_control = open_ground_control(logs, lightweight=lightweight)
         if ground_control is not None:
             while self._marker() == logs and not finished.wait(1):
                 ground_control.poll()
@@ -252,7 +246,8 @@ class Simulator:
         owned_logs = run["log_dir"] if resume else None
         desktop_requested = not resume and os.environ.get("MARITIME_DESKTOP_VIEWS", "1") != "0"
         gazebo_gui = False
-        software_rendering = False
+        software_rendering = True
+        high_quality = False
         try:
             prior_check = (run.get("telemetry") or {}).get("preflight")
             if resume and prior_check and prior_check["stage"] == "checking":
@@ -262,24 +257,41 @@ class Simulator:
                 with self.guard:
                     run.update(phase="waiting", log_dir=owned_logs)
                     self._persist()
-                prepared = subprocess.run([self.launcher, "exec", "sh", "-c", RENDERING_MODE_CHECK],
+                prepared = subprocess.run([self.launcher, "exec", "python3", "-B", str(ROOT / "rendering.py")],
                                           capture_output=True, text=True, timeout=35)
                 if prepared.returncode:
-                    LOG.warning("Docker preparation for run %s: %s", run["id"], (prepared.stderr or prepared.stdout).strip()[-550:])
+                    LOG.warning("Runtime preparation for run %s: %s", run["id"], (prepared.stderr or prepared.stdout).strip()[-550:])
                     raise PreflightError("docker_ready")
-                software_rendering = prepared.stdout.strip().splitlines()[-1:] == ["software"]
+                try:
+                    probe = json.loads(prepared.stdout.strip().splitlines()[-1])
+                    high_quality = probe["hardware"]
+                    renderer = probe["renderer"]
+                except (IndexError, KeyError, TypeError, ValueError) as error:
+                    raise PreflightError("docker_ready", "실행 환경의 그래픽 점검 결과를 읽을 수 없어요.") from error
+                software_rendering = not high_quality
                 gazebo_gui = desktop_requested and os.environ.get("MARITIME_GAZEBO_GUI", "1") != "0"
                 with self.guard:
                     run["telemetry"]["preflight"] = {
                         **run["telemetry"]["preflight"], "desktop_required": gazebo_gui,
-                        "software_rendering": software_rendering,
+                        "software_rendering": software_rendering, "renderer": renderer,
+                        "hardware_camera": high_quality,
                     }
             if self.stop_requested.is_set():
                 return
             if self._marker() != owned_logs:
                 raise ControlError("시뮬레이터 실행이 바뀌었어요.")
+            if resume and prior_check:
+                high_quality = prior_check.get("hardware_camera", False)
+                software_rendering = prior_check.get("software_rendering", True)
+            if desktop_requested:
+                # Let the desktop app load its Qt plugins before PX4 arms or enters cruise.
+                self.ground_control_thread = threading.Thread(
+                    target=self._open_ground_control, args=(owned_logs, self.stop_requested, software_rendering),
+                    daemon=True,
+                )
+                self.ground_control_thread.start()
             capture = PatrolCapture(self.launcher, self.capture_directory, run["id"], owned_logs,
-                                    model=self.capture_weights)
+                                    model=self.capture_weights, high_quality=high_quality)
             if not resume:
                 if prior_check["capture_required"]:
                     self._set_preflight("model_ready", passed=("docker_ready",))
@@ -307,7 +319,6 @@ class Simulator:
             desktop_ready = None
             if resume:
                 args.append("--observe")
-                software_rendering = bool(prior_check and prior_check.get("software_rendering"))
             elif gazebo_gui:
                 desktop_ready = Path(owned_logs) / "desktop.ready"
                 args.extend(["--desktop-ready", str(desktop_ready)])
@@ -322,7 +333,7 @@ class Simulator:
                 with self.guard:
                     self.worker = worker
                 self._listen(worker, capture, runtime, owned_logs, desktop_ready,
-                             prepare=not resume, open_qgc=desktop_requested, lightweight_gui=software_rendering)
+                             prepare=not resume, lightweight_gui=software_rendering)
         except (ControlError, OSError, subprocess.SubprocessError) as exc:
             LOG.warning("Simulator run %s ended: %s", run["id"], exc)
             failure = str(exc)[:550]
@@ -392,7 +403,7 @@ class Simulator:
                     }
                 self._persist()
 
-    def _listen(self, worker, capture, runtime, logs, desktop_ready, *, prepare, open_qgc, lightweight_gui):
+    def _listen(self, worker, capture, runtime, logs, desktop_ready, *, prepare, lightweight_gui):
         buffer = b""
         launch_gazebo = desktop_ready is not None
         deadline = time.monotonic() + WORLD_TIMEOUT
@@ -453,14 +464,6 @@ class Simulator:
                                 target=self._open_gazebo, args=(logs, self.stop_requested, desktop_ready),
                                 kwargs={"lightweight": lightweight_gui}, daemon=True,
                             ).start()
-                        if open_qgc and (phase in {"cruise", "patrol"} or (
-                            not lightweight_gui and desktop_ready is not None and telemetry.get("position_valid")
-                        )):
-                            open_qgc = False
-                            self.ground_control_thread = threading.Thread(
-                                target=self._open_ground_control, args=(logs, self.stop_requested), daemon=True,
-                            )
-                            self.ground_control_thread.start()
                     if prepare:
                         if self.stop_requested.is_set():
                             return

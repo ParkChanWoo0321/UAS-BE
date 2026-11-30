@@ -1,27 +1,20 @@
 # UAS-BE
 
-해양 감시 UAS 시뮬레이션을 조작하고 선박 감지 모델을 학습하는 로컬 웹 콘솔입니다. FastAPI가 화면과 API를 제공하고, MySQL에는 임무 설정, 실행 이력, 비행 경로, 촬영 기록과 원본 미디어를 저장합니다. 선박 감지 학습은 로컬 CPU에서 실행하며 학습 자료와 결과는 백엔드의 로컬 저장소에 보관합니다. 시뮬레이터는 기존 Docker 런타임과 ROS 2를 사용합니다.
+해양 감시 UAS 시뮬레이션을 조작하고 선박 감지 모델을 학습하는 로컬 웹 콘솔입니다. FastAPI가 화면과 API를 제공하고, MySQL에 임무·비행 경로·촬영 원본을 저장합니다. 학습 자료와 가중치는 백엔드의 로컬 저장소에 보관합니다.
+
+원본 프로젝트를 이미 실행하는 PC는 프로젝트 루트에 `backend/`를 복사하고 `bash backend/start.sh`를 실행하세요. 첫 실행은 웹·학습 환경을 준비하고 MySQL 접속 정보를 확인합니다. [다른 PC 설치와 그래픽 가속 확인 방법](backend/README.md)
 
 ## 준비물
 
-- Ubuntu 22.04 이상에서 Python 3.12와 `venv`
-- 실행 중인 로컬 MySQL 서버와 콘솔용 데이터베이스
-- 비행 기능을 사용할 경우 Docker 및 기존 `maritime` 실행 도구(`~/.local/bin/maritime`). `maritime` 런타임에는 `sea_mission` Gazebo 월드, PX4 SITL, ROS 2의 `px4_msgs`와 VTOL 임무 노드가 준비되어 있어야 합니다.
-
-임무 설정 저장·조회·수정·삭제에는 FastAPI와 MySQL만 필요합니다. 비행을 실행할 PC에서는 Docker 컨테이너가 호스트 홈 디렉터리의 `backend/ros_agent.py`를 읽을 수 있도록 저장소를 홈 디렉터리 아래에 두세요.
+- Ubuntu 데스크톱과 Python 3.10~3.13 및 해당 버전의 `venv` 패키지
+- 실행 중인 MySQL 서버와 데이터베이스를 사용할 계정
+- 비행에 사용할 기존 PX4 SITL·Gazebo·ROS 2 환경. 로컬 ROS 2 Humble 설치 또는 기존 Docker 기반 `maritime` 런타임을 지원합니다. Docker 방식은 프로젝트가 컨테이너 안에서도 동일한 절대 경로로 보여야 합니다.
 
 ## 설치와 실행
 
-### 1. 저장소와 가상환경 만들기
+### 1. 백엔드 배치
 
-```bash
-git clone https://github.com/ParkChanWoo0321/UAS-BE.git "$HOME/UAS-BE"
-cd "$HOME/UAS-BE"
-python3.12 -m venv .venv
-.venv/bin/python -m pip install fastapi==0.165.0 uvicorn==0.54.0 PyMySQL==1.2.4 pydantic==2.14.4
-```
-
-이미 `backend/`와 이 라이브러리들이 설치된 가상환경을 사용하는 경우, 해당 프로젝트 디렉터리에서 3단계를 실행하세요.
+UAS-BE의 `backend/` 폴더 전체를 원본 프로젝트의 `models/`, `worlds/` 옆에 복사합니다. 프로젝트 루트에서 3단계의 시작 명령을 사용합니다.
 
 ### 2. MySQL 설정
 
@@ -53,10 +46,10 @@ chmod 600 "$HOME/.config/maritime/mysql.cnf"
 
 ### 3. 콘솔 실행
 
-가상환경을 준비한 프로젝트 디렉터리에서 아래 명령을 실행하세요.
+프로젝트 디렉터리에서 아래 명령을 실행하세요.
 
 ```bash
-.venv/bin/python -B -m backend
+bash backend/start.sh
 ```
 
 터미널을 열어 둔 채 [콘솔](http://127.0.0.1:8765/)을 엽니다. 화면 상단에서 **MySQL 연결됨**을 확인하세요. 서버를 종료하려면 터미널에서 `Ctrl+C`를 누릅니다.
@@ -76,13 +69,13 @@ chmod 600 "$HOME/.config/maritime/mysql.cnf"
 
 ### 시뮬레이션 실행과 귀환
 
-1. Docker와 `maritime` 실행 도구가 준비된 Ubuntu 데스크톱에서 콘솔을 시작합니다. 실행 중인 시뮬레이션이 있다면 먼저 종료하세요.
+1. 원본 시뮬레이터가 설치된 Ubuntu 데스크톱에서 콘솔을 시작합니다. 실행 중인 시뮬레이션이 있다면 먼저 종료하세요.
 2. **임무 관제**에서 지도 위 목표점을 지정하거나 좌표와 고도를 입력합니다. 저장된 설정도 불러올 수 있습니다. 촬영을 확인하려면 **저장된 임무**의 **선박 촬영 테스트**를 사용하세요.
 3. **시뮬레이션 시작**을 누르면 `sea_mission` 월드가 열립니다. 기본 설정에서는 Gazebo 3D 창이 기체를 따라가며, 실행 파일을 준비한 PC에서는 QGroundControl도 열립니다. 준비 점검을 통과하면 PX4가 이륙합니다.
 4. 지도에서 실시간 위치와 경로를, 하단에서 고도·거리·비행 모드를 확인합니다. 기체 카메라 미리보기를 누르면 확대해서 볼 수 있습니다.
 5. 비행 중 **출발점으로 귀환**을 누르면 PX4에 귀환을 요청합니다. **시뮬레이션 종료**로 콘솔에서 시작한 시뮬레이션을 닫을 수 있습니다. **실행 이력**에서 각 임무의 진행 단계, 경로와 촬영 위치를 다시 봅니다.
 
-QGroundControl 자동 실행은 `~/.local/bin/qgroundcontrol`을 사용합니다. 기압 센서 경고와 Qt Quick 경고에 사용한 수정본은 [QGroundControl 빌드 안내](backend/qgroundcontrol/README.md)를 참고하세요. 원격 터미널에서 화면 없이 실행할 때는 콘솔 시작 전에 `MARITIME_DESKTOP_VIEWS=0`을 지정할 수 있습니다.
+QGroundControl은 기존 실행 파일이나 AppImage를 엽니다. 별도 경로는 `MARITIME_QGC`로 지정할 수 있습니다. 기압 센서 경고와 Qt Quick 경고에 사용한 수정본은 [QGroundControl 빌드 안내](backend/qgroundcontrol/README.md)를 참고하세요. 원격 터미널에서 화면 없이 실행할 때는 콘솔 시작 전에 `MARITIME_DESKTOP_VIEWS=0`을 지정할 수 있습니다.
 
 ### 순찰 촬영 기록
 
@@ -92,26 +85,11 @@ QGroundControl 자동 실행은 `~/.local/bin/qgroundcontrol`을 사용합니다
 
 ## 선박 감지 학습
 
-콘솔 상단의 **선박 감지 학습**을 누르거나 [학습 화면](http://127.0.0.1:8765/#training)을 엽니다. 이 화면에서 파일 업로드, 라벨링, 삭제와 재학습을 모두 진행합니다. 학습 화면만 사용할 때는 MySQL 설정과 Docker 설치를 건너뛸 수 있습니다.
+콘솔 상단의 **모델 학습**을 누르면 파일 업로드, 라벨링, 삭제와 재학습을 진행할 수 있습니다.
 
 ### 학습 환경 설치
 
-FastAPI와 별도로 프로젝트 루트에서 CPU 학습용 가상환경을 만듭니다.
-
-```bash
-python3.12 -m venv backend/.training-venv
-backend/.training-venv/bin/python -m pip install --index-url https://download.pytorch.org/whl/cpu torch==2.8.0 torchvision==0.23.0
-backend/.training-venv/bin/python -m pip install -r backend/training-requirements.txt
-```
-
-기본 가중치 파일의 기본 위치는 프로젝트 루트 아래 `ChineseFishingVessel_ws/yolov8n.pt`입니다. UAS-BE를 별도 폴더에 클론했다면 기존 시뮬레이터 프로젝트에서 사용하던 `yolov8n.pt`의 절대 경로를 지정한 뒤 콘솔을 실행합니다. 아래 예시의 경로는 해당 PC에 맞게 바꾸세요.
-
-```bash
-export MARITIME_TRAINING_WEIGHTS="$HOME/Maritime-Surveillance-UAS/ChineseFishingVessel_ws/yolov8n.pt"
-.venv/bin/python -B -m backend
-```
-
-학습 화면의 **모델 학습**에서 **CPU 학습 환경이 준비됐습니다.**와 **원본 모델 · yolov8n.pt**를 확인합니다. 다음 실행에서도 가중치를 별도 경로에서 쓴다면 콘솔을 시작할 터미널에서 같은 환경 변수를 지정합니다.
+`bash backend/start.sh`가 학습 가상환경을 준비합니다. 기본 가중치 위치는 원본 프로젝트의 `ChineseFishingVessel_ws/yolov8n.pt`입니다. 다른 위치에 있는 가중치를 사용하려면 시작 전에 `MARITIME_TRAINING_WEIGHTS`를 해당 파일의 절대 경로로 지정하세요. [GPU 사용과 수동 설치](backend/TRAINING.md)
 
 ### 사진·영상 업로드와 선박 라벨링
 
@@ -269,7 +247,7 @@ curl -X POST http://127.0.0.1:8765/api/missions \
 | `backend/ros_agent.py` | 시뮬레이터 컨테이너 안에서 ROS 2 상태 수신과 PX4 귀환 요청 처리 |
 | `backend/training_routes.py` | 업로드, 라벨링, 자료 삭제, 학습과 모델 다운로드 API |
 | `backend/training_data.py` | 로컬 SQLite, 학습 자료와 작업 이력 관리 |
-| `backend/training_worker.py` | 사진·영상 프레임 처리와 CPU YOLO 학습 |
+| `backend/training_worker.py` | 사진·영상 프레임 처리와 CUDA 또는 CPU YOLO 학습 |
 | `backend/web/` | 콘솔 화면과 JavaScript |
 
 ## 문제 해결
@@ -287,22 +265,7 @@ curl -X POST http://127.0.0.1:8765/api/missions \
 
 ## 다른 PC에 적용하기
 
-링크를 받은 사람은 사용할 Ubuntu PC에서 위의 **설치와 실행** 1~3단계를 진행하면 됩니다. 공개 저장소의 소스는 `git clone`으로 받을 수 있습니다. 콘솔 주소 `127.0.0.1:8765`는 명령을 실행한 PC의 브라우저에서 엽니다.
-
-Ubuntu 24.04에서 Git, Python 가상환경 패키지, MySQL이 설치되어 있지 않다면 먼저 설치하세요.
-
-```bash
-sudo apt update
-sudo apt install git python3.12-venv mysql-server
-sudo systemctl start mysql
-```
-
-- **콘솔과 임무 설정만 사용**하려면 Python 가상환경과 해당 PC의 MySQL을 준비합니다. **MySQL 연결됨**이 표시되면 임무 설정을 저장하고 불러올 수 있습니다.
-- **선박 감지 학습을 사용**하려면 [학습 환경 설치](#학습-환경-설치)에서 별도 가상환경을 만들고 해당 PC의 원본 `yolov8n.pt` 경로를 지정합니다.
-- **비행 시뮬레이션까지 사용**하려면 해당 PC에 별도로 설치한 해양 감시 시뮬레이터가 필요합니다. Docker를 시작하고 일반 터미널에서 `docker info`와 `~/.local/bin/maritime status`가 실행되는지 확인하세요. `$HOME/UAS-BE`에서 콘솔을 실행하면 기존 런타임을 호출합니다. PX4·Gazebo 월드와 ROS 2 런타임은 기존 시뮬레이터 설치 절차에 따라 준비하세요.
-- **이미 시뮬레이터 프로젝트가 있는 경우**에는 UAS-BE에서 `backend/` 폴더 전체를 기존 프로젝트 루트에 복사하고 [설치와 실행](#설치와-실행)의 Python 및 MySQL 설정을 진행하세요. UAS-BE를 별도로 실행한다면 학습 및 자동 촬영에 사용할 원본 모델 경로를 `MARITIME_TRAINING_WEIGHTS`로 지정하세요. 기존 로컬 학습 자료가 있는 PC에서 백엔드를 업데이트할 때는 `backend/.training-data/`를 보관하세요.
-
-PC마다 연결한 MySQL에 임무 설정과 실행 이력이 저장됩니다. 새 데이터베이스에 연결하면 목록은 비어 있으며, 필요한 좌표와 고도는 새 콘솔에서 다시 저장할 수 있습니다.
+원본 프로젝트가 실행되는 Ubuntu PC에서 백엔드 폴더를 배치하고 시작 명령을 실행하세요. 접속 주소는 그 PC의 [웹 콘솔](http://127.0.0.1:8765/)입니다. MySQL 서버 설치, 계정 준비 및 최초 접속 설정은 PC마다 필요합니다. 기존 학습 자료가 있다면 `backend/.training-data/`를 보관하세요. [설치 순서와 런타임별 준비 사항](backend/README.md)
 
 ### Docker 서비스와 현재 계정 확인
 

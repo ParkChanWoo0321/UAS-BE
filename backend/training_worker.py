@@ -140,6 +140,17 @@ def make_dataset(store, folder, samples):
     return config, {"train": len(train), "validation": len(validation), "split": method}
 
 
+def compute_device(torch):
+    if torch.cuda.is_available():
+        try:
+            # A visible adapter can still lack a compatible driver or kernel.
+            torch.zeros(1, device="cuda:0").add_(1).item()
+            return "cuda:0"
+        except RuntimeError as error:
+            print(f"CUDA unavailable; using CPU: {error}", file=sys.stderr)
+    return "cpu"
+
+
 def train_model(root, job_id, weights):
     store = TrainingData(root)
     folder = root / "jobs" / job_id
@@ -162,10 +173,19 @@ def train_model(root, job_id, weights):
         local_font = USER_CONFIG_DIR / FONT
         if not local_font.is_file():
             shutil.copyfile(Path(get_data_path()) / "fonts" / "ttf" / "DejaVuSans.ttf", local_font)
-        torch.set_num_threads(min(4, os.cpu_count() or 1))
+        cpus = len(os.sched_getaffinity(0))
+        torch.set_num_threads(min(8, cpus))
         job = store.job(job_id)
         snapshot = json.loads((folder / "snapshot.json").read_text(encoding="utf-8"))
         config, summary = make_dataset(store, folder, snapshot)
+        device = compute_device(torch)
+        use_gpu = device != "cpu"
+        train_count = summary["train"]
+        # Profile larger datasets against available GPU memory. Tiny datasets
+        # have too few batch sizes to fit the profiler's memory curve.
+        batch = 0.6 if use_gpu and train_count >= 8 else min(4, train_count)
+        workers = min(8, cpus // 2, train_count // 2) if use_gpu else 0
+        summary["device"] = device
         store.update_job(job_id, summary=summary)
         model = YOLO(str(weights), task="detect")
 
@@ -181,7 +201,7 @@ def train_model(root, job_id, weights):
 
         model.add_callback("on_fit_epoch_end", report)
         model.train(data=str(config), epochs=job["epochs"], imgsz=job["image_size"],
-                    device="cpu", workers=0, batch=4, amp=False, plots=False, verbose=False,
+                    device=device, workers=workers, batch=batch, amp=use_gpu, plots=False, verbose=False,
                     project=str(folder), name="output", exist_ok=True, seed=42)
         artifact = folder / "output" / "weights" / "best.pt"
         if not artifact.is_file() or not artifact.stat().st_size:
@@ -200,7 +220,8 @@ def compare_models(image, base_weights, trained_weights):
         import torch
         from ultralytics import YOLO
 
-        torch.set_num_threads(min(4, os.cpu_count() or 1))
+        torch.set_num_threads(min(8, len(os.sched_getaffinity(0))))
+        device = compute_device(torch)
         predictions = {}
         for key, weights in (("base", base_weights), ("trained", trained_weights)):
             model = YOLO(str(weights), task="detect")
@@ -208,7 +229,7 @@ def compare_models(image, base_weights, trained_weights):
             if not boats:
                 raise ValueError(f"No boat class in {weights.name}")
             result = model.predict(str(image), classes=boats, conf=BOAT_CONFIDENCE, imgsz=BOAT_IMAGE_SIZE,
-                                   device="cpu", verbose=False)[0]
+                                   device=device, verbose=False)[0]
             predictions[key] = [
                 {"left": left, "top": top, "right": right, "bottom": bottom, "confidence": confidence}
                 for (left, top, right, bottom), confidence

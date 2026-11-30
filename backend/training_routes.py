@@ -19,6 +19,7 @@ from starlette.concurrency import run_in_threadpool
 
 from .capture_store import PHOTO
 from .detection_settings import BOAT_CONFIDENCE, BOAT_IMAGE_SIZE
+from .runtime_paths import default_weights as installed_weights
 from .training_data import SourceInUseError, TrainingData, write_json
 
 BACKEND = Path(__file__).resolve().parent
@@ -55,7 +56,7 @@ class TrainingService:
     def __init__(self):
         default_dir = BACKEND / ".training-data"
         default_python = BACKEND / ".training-venv" / "bin" / "python"
-        default_weights = PROJECT / "ChineseFishingVessel_ws" / "yolov8n.pt"
+        default_weights = installed_weights()
         self.store = TrainingData(Path(os.environ.get("MARITIME_TRAINING_DIR", default_dir)).resolve())
         self.python = Path(os.environ.get("MARITIME_TRAINING_PYTHON", default_python)).absolute()
         self.weights = Path(os.environ.get("MARITIME_TRAINING_WEIGHTS", default_weights)).resolve()

@@ -14,8 +14,10 @@ from uuid import uuid4
 import cv2
 
 if __package__:
+    from .live_camera import HIGH_QUALITY_FPS
     from .detection_settings import BOAT_CONFIDENCE, BOAT_IMAGE_SIZE
 else:
+    from live_camera import HIGH_QUALITY_FPS
     from detection_settings import BOAT_CONFIDENCE, BOAT_IMAGE_SIZE
 
 
@@ -105,20 +107,20 @@ class CaptureStatus:
 
 
 class CaptureArchive:
-    def __init__(self, directory):
+    def __init__(self, directory, *, fps=VIDEO_FPS):
         self.directory = directory
+        self.fps = fps
         self.folder = None
         self.details = None
         self.writer = None
         self.frame_count = 0
         self.started = 0
-        self.last_frame = 0
+        self.last_image = None
         self.next_capture = 0
 
-    @staticmethod
-    def _writer(path, image):
+    def _writer(self, path, image):
         height, width = image.shape[:2]
-        return cv2.VideoWriter(str(path), cv2.VideoWriter_fourcc(*"VP80"), VIDEO_FPS, (width, height))
+        return cv2.VideoWriter(str(path), cv2.VideoWriter_fourcc(*"VP80"), self.fps, (width, height))
 
     def probe(self, image):
         self.directory.parent.mkdir(parents=True, exist_ok=True)
@@ -160,16 +162,23 @@ class CaptureArchive:
             print("Could not open VP8 video encoder", file=sys.stderr, flush=True)
             return False
         self.folder, self.details, self.writer = folder, details, writer
-        self.started, self.last_frame, self.frame_count = stamp, stamp, 1
+        self.started, self.last_image, self.frame_count = stamp, image, 1
         writer.write(image)
         return True
 
     def record(self, image, stamp):
-        if stamp - self.last_frame >= 1 / VIDEO_FPS - 0.005:
+        # WebM uses constant FPS. Hold the previous camera image across missed
+        # sensor ticks so a five-second clip still plays for five seconds.
+        slot = round((stamp - self.started) * self.fps)
+        last_slot = VIDEO_SECONDS * self.fps - 1
+        while self.frame_count < min(slot, last_slot + 1):
+            self.writer.write(self.last_image)
+            self.frame_count += 1
+        if self.frame_count == slot and slot <= last_slot:
             self.writer.write(image)
             self.frame_count += 1
-            self.last_frame = stamp
-        if stamp >= self.started + VIDEO_SECONDS:
+        self.last_image = image
+        if self.frame_count == last_slot + 1:
             return self.finish()
 
     def finish(self):
@@ -177,11 +186,12 @@ class CaptureArchive:
             return
         self.writer.release()
         self.writer = None
+        self.last_image = None
         pending = self.folder / "clip.tmp.webm"
         try:
             if self.frame_count >= 2 and pending.is_file() and pending.stat().st_size > 0:
                 pending.replace(self.folder / "clip.webm")
-                self.details["video_seconds"] = round(self.frame_count / VIDEO_FPS, 2)
+                self.details["video_seconds"] = round(self.frame_count / self.fps, 2)
                 write_json(self.folder / "details.json", self.details)
                 return True
             else:
@@ -192,12 +202,19 @@ class CaptureArchive:
         return False
 
 
-def boat_detector(weights):
+def boat_detector(weights, *, high_quality=False):
     from ultralytics import YOLO
 
     if not weights.is_file():
         raise FileNotFoundError(f"Patrol model weights not found: {weights}")
     model = YOLO(str(weights))
+    device = "cpu"
+    if high_quality:
+        import torch
+
+        if torch.cuda.is_available():
+            device = "cuda:0"
+    print(f"Patrol detector device: {device}", flush=True)
     source = Path(__file__).resolve().parent.parent
     stock_weights = {
         (source / "ChineseFishingVessel_ws/yolov8n.pt").resolve(),
@@ -215,8 +232,18 @@ def boat_detector(weights):
         raise ValueError("Patrol model does not have a boat class")
 
     def detect(image):
-        result = model.predict(image, classes=boats, conf=BOAT_CONFIDENCE, imgsz=BOAT_IMAGE_SIZE,
-                               device="cpu", verbose=False)[0]
+        nonlocal device
+        try:
+            result = model.predict(image, classes=boats, conf=BOAT_CONFIDENCE,
+                                   imgsz=BOAT_IMAGE_SIZE, device=device, verbose=False)[0]
+        except RuntimeError as error:
+            if device == "cpu" or not any(term in str(error).lower() for term in ("cuda", "cudnn", "cublas")):
+                raise
+            print(f"Patrol detector switching to CPU: {error}", file=sys.stderr, flush=True)
+            device = "cpu"
+            model.to(device)
+            result = model.predict(image, classes=boats, conf=BOAT_CONFIDENCE,
+                                   imgsz=BOAT_IMAGE_SIZE, device=device, verbose=False)[0]
         boxes = result.boxes.conf.tolist()
         if boxes:
             if fallback is not None:
@@ -227,15 +254,20 @@ def boat_detector(weights):
     return detect
 
 
-def capture(directory, weights, detector_factory=boat_detector, *, status_file=None, preflight=False):
+def capture(directory, weights, detector_factory=None, *, status_file=None, preflight=False, high_quality=False):
     import rclpy
     from cv_bridge import CvBridge
     from rclpy.qos import QoSProfile, ReliabilityPolicy
     from sensor_msgs.msg import Image
 
-    cv2.setNumThreads(1)
+    from functools import partial
+
+    if not high_quality:
+        cv2.setNumThreads(1)
+    if detector_factory is None:
+        detector_factory = partial(boat_detector, high_quality=high_quality)
     state = PatrolState()
-    archive = CaptureArchive(directory)
+    archive = CaptureArchive(directory, fps=HIGH_QUALITY_FPS if high_quality else VIDEO_FPS)
     status = CaptureStatus(status_file)
     detect = None
     if preflight:
@@ -327,7 +359,7 @@ def capture(directory, weights, detector_factory=boat_detector, *, status_file=N
                     detect = detector_factory(weights)
                 detections = detect(image)
             finally:
-                next_inference = time.monotonic() + 0.7
+                next_inference = time.monotonic() + (0.1 if high_quality else 0.7)
             status.counts["analyses"] += 1
             status.counts["detections"] += bool(detections)
             if not detections:
@@ -360,5 +392,7 @@ if __name__ == "__main__":
     parser.add_argument("weights", type=Path)
     parser.add_argument("--status-file", type=Path)
     parser.add_argument("--preflight", action="store_true")
+    parser.add_argument("--high-quality", action="store_true")
     args = parser.parse_args()
-    capture(args.directory / str(args.run_id), args.weights, status_file=args.status_file, preflight=args.preflight)
+    capture(args.directory / str(args.run_id), args.weights, status_file=args.status_file,
+            preflight=args.preflight, high_quality=args.high_quality)

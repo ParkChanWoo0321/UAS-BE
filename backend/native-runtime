@@ -1,0 +1,39 @@
+#!/usr/bin/env bash
+# Adapter for the upstream project's native Ubuntu desktop installation.
+set -eo pipefail
+runtime_root="$HOME/maritime-setup"
+marker="$runtime_root/active-run"
+read -r run_dir < "$marker"
+[[ "$run_dir" == "$runtime_root/runs/"* && -d "$run_dir" ]] || exit 1
+run_slice=$(systemd-escape --suffix=slice "maritime_${run_dir##*/}")
+case "$1" in
+  stop)
+    if [[ $(systemctl --user show --property=LoadState --value "$run_slice") != not-found ]]; then
+        systemctl --user stop "$run_slice"
+    fi
+    if [[ $(cat "$marker") == "$run_dir" ]]; then unlink "$marker"; fi
+    ;;
+  exec)
+    shift
+    project_root=$(cd "$(dirname "$0")/.." && pwd)
+    # ROS binary modules must run with the interpreter matching the installed ROS distribution.
+    if [[ -z ${ROS_DISTRO:-} && -r /opt/ros/humble/setup.bash ]]; then
+      source /opt/ros/humble/setup.bash
+    fi
+    for workspace in "$project_root/ChineseFishingVessel_ws" "$HOME/ChineseFishingVessel_ws"; do
+      if [[ -r "$workspace/VtolOffboard_ws/install/setup.bash" ]]; then
+        source "$workspace/VtolOffboard_ws/install/setup.bash"
+        break
+      fi
+    done
+    gz_root="$HOME/PX4-Autopilot/Tools/simulation/gz"
+    export PX4_GZ_MODELS="${PX4_GZ_MODELS:-$gz_root/models}"
+    export PX4_GZ_WORLDS="${PX4_GZ_WORLDS:-$gz_root/worlds}"
+    if [[ ! -f "$PX4_GZ_WORLDS/sea_mission.sdf" && -f "$project_root/worlds/sea_mission.sdf" ]]; then
+      export PX4_GZ_WORLDS="$project_root/worlds"
+    fi
+    export GZ_SIM_RESOURCE_PATH="$project_root/models:$PX4_GZ_MODELS${GZ_SIM_RESOURCE_PATH:+:$GZ_SIM_RESOURCE_PATH}"
+    exec systemd-run --user --scope --quiet --slice="$run_slice" -- "$@"
+    ;;
+  *) exit 2 ;;
+esac

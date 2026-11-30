@@ -69,7 +69,7 @@ def create_app(simulator=None, *, capture_directory=None):
                     break
                 try:
                     await asyncio.wait_for(closing.wait(), timeout=2)
-                except TimeoutError:
+                except asyncio.TimeoutError:
                     pass
 
         sync_task = asyncio.create_task(sync_captures())
