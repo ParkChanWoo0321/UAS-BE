@@ -12,10 +12,13 @@ from typing import Annotated, Literal
 from uuid import UUID, uuid4
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
+from fastapi import Path as PathParam
 from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field, model_validator
 from starlette.concurrency import run_in_threadpool
 
+from .capture_store import PHOTO
+from .detection_settings import BOAT_CONFIDENCE, BOAT_IMAGE_SIZE
 from .training_data import SourceInUseError, TrainingData, write_json
 
 BACKEND = Path(__file__).resolve().parent
@@ -57,6 +60,7 @@ class TrainingService:
         self.python = Path(os.environ.get("MARITIME_TRAINING_PYTHON", default_python)).absolute()
         self.weights = Path(os.environ.get("MARITIME_TRAINING_WEIGHTS", default_weights)).resolve()
         self.upload_slots = asyncio.Semaphore(4)
+        self._comparison_lock = threading.Lock()
         self._readiness_lock = threading.Lock()
         self._readiness = (0.0, False, False)
 
@@ -149,14 +153,78 @@ class TrainingService:
                 if not size:
                     raise HTTPException(400, "내용이 없는 파일입니다.")
                 checksum = digest.hexdigest()
-                duplicate = await run_in_threadpool(self.store.already_uploaded, checksum)
-                if duplicate:
-                    return {**duplicate, "duplicate": True}
-                dest = folder / "prepared"
-                frames = await run_in_threadpool(self._decode, original, kind, dest)
-                return await run_in_threadpool(
-                    self.store.add_source, uuid4().hex, checksum, name[:255], kind, dest, frames
-                )
+                return await run_in_threadpool(self._add_media, original, kind, name, checksum)
+
+    def _add_media(self, original, kind, name, checksum):
+        duplicate = self.store.already_uploaded(checksum)
+        if duplicate:
+            return {**duplicate, "duplicate": True}
+        dest = original.parent / "prepared"
+        frames = self._decode(original, kind, dest)
+        return self.store.add_source(uuid4().hex, checksum, name[:255], kind, dest, frames)
+
+    def _copy_capture(self, captures, run_id, capture_id):
+        size = captures.media_size(run_id, capture_id, PHOTO)
+        if not size:
+            raise HTTPException(404, "촬영 사진을 찾을 수 없습니다.")
+        if size > IMAGE_LIMIT:
+            raise HTTPException(413, "사진 크기 제한을 초과했습니다.")
+        with tempfile.TemporaryDirectory(dir=self._incoming()) as temporary:
+            original = Path(temporary) / "capture.jpg"
+            digest = hashlib.sha256()
+            with original.open("wb") as output:
+                for chunk in captures.media_bytes(run_id, capture_id, PHOTO, 0, size - 1):
+                    digest.update(chunk)
+                    output.write(chunk)
+                if output.tell() != size:
+                    raise HTTPException(404, "촬영 사진이 변경되었거나 삭제되었습니다.")
+            result = self._add_media(original, "image", self.store.capture_name(run_id, capture_id), digest.hexdigest())
+            sample = self.store.link_capture(run_id, capture_id, result["id"])
+            if sample is None:
+                raise HTTPException(409, "학습 자료가 변경되었습니다. 사진을 다시 추가해 주세요.")
+            return {**result, "training_sample": sample}
+
+    async def import_capture(self, captures, run_id, capture_id):
+        if not await run_in_threadpool(self.ready):
+            raise HTTPException(503, "백엔드에 학습 환경을 먼저 설치해 주세요.")
+        async with self.upload_slots:
+            return await run_in_threadpool(self._copy_capture, captures, run_id, capture_id)
+
+    def validation(self, job_id):
+        job = self.store.job(job_id)
+        if not job:
+            raise HTTPException(404, "학습 이력을 찾을 수 없습니다.")
+        if job["status"] != "completed":
+            raise HTTPException(409, "완료된 학습의 검증 이미지만 비교할 수 있습니다.")
+        folder = self.store.root / "jobs" / job_id
+        images = folder / "dataset" / "val" / "images"
+        weights = folder / "output" / "weights" / "best.pt"
+        if not images.is_dir() or not weights.is_file():
+            raise HTTPException(404, "저장된 검증 이미지나 모델 파일을 찾을 수 없습니다.")
+        return job, images, weights
+
+    def compare(self, job_id, sample_id):
+        _, images, weights = self.validation(job_id)
+        image = images / f"{sample_id}.jpg"
+        if not image.is_file():
+            raise HTTPException(404, "해당 학습의 검증 이미지를 찾을 수 없습니다.")
+        if not self.runtime()[1] or not self.weights.is_file():
+            raise HTTPException(503, "비교에 필요한 학습 환경과 기본 모델을 확인해 주세요.")
+        if not self._comparison_lock.acquire(blocking=False):
+            raise HTTPException(409, "다른 모델 비교가 진행 중입니다. 잠시 뒤 다시 시도해 주세요.")
+        try:
+            result = subprocess.run(
+                self._command("compare", image, self.weights, weights),
+                cwd=PROJECT, stdin=subprocess.DEVNULL, capture_output=True, timeout=90, check=True,
+                env={**os.environ, "YOLO_CONFIG_DIR": str(self.store.root / "config"),
+                     "MPLCONFIGDIR": str(self.store.root / "mpl")},
+            )
+            self.validation(job_id)
+            return json.loads(result.stdout)
+        except (OSError, subprocess.SubprocessError, ValueError) as exc:
+            raise HTTPException(503, "두 모델로 검증 이미지를 비교하지 못했습니다.") from exc
+        finally:
+            self._comparison_lock.release()
 
     def reconcile_job(self):
         active = self.store.active_job()
@@ -203,7 +271,7 @@ class TrainingService:
         return self.store.job(job_id)
 
 
-def create_training_router(require_write_access, service=None):
+def create_training_router(require_write_access, service=None, *, captures=None):
     service = service or TrainingService()
     store = service.store
     router = APIRouter(prefix="/api/training", tags=["training"])
@@ -211,8 +279,18 @@ def create_training_router(require_write_access, service=None):
 
     @router.get("/samples")
     def samples(view: Literal["all", "pending", "positive", "negative"] = "all",
-                offset: Annotated[int, Query(ge=0)] = 0, limit: Annotated[int, Query(ge=1, le=100)] = 24):
-        return store.samples(view, offset, limit)
+                offset: Annotated[int, Query(ge=0)] = 0, limit: Annotated[int, Query(ge=1, le=100)] = 24,
+                source: UUID | None = None):
+        return store.samples(view, offset, limit, source.hex if source else None)
+
+    @router.get("/sources/videos")
+    def videos():
+        return store.video_sources()
+
+    if captures is not None:
+        @router.post("/captures/{run_id}/{capture_id}", status_code=201, dependencies=write)
+        async def capture_to_training(run_id: Annotated[int, PathParam(gt=0, le=2**64 - 1)], capture_id: UUID):
+            return await service.import_capture(captures, run_id, capture_id.hex)
 
     @router.post("/media", status_code=201, dependencies=write)
     async def upload(request: Request, name: Annotated[str, Query(min_length=1, max_length=512)]):
@@ -229,6 +307,13 @@ def create_training_router(require_write_access, service=None):
             raise HTTPException(404, "이미 삭제되었거나 학습 자료를 찾을 수 없습니다.")
         return {**result, "cleanup_pending": bool(store.finish_removals())}
 
+    @router.get("/samples/{sample_id}")
+    def sample(sample_id: Annotated[int, PathParam(gt=0, le=2**63 - 1)]):
+        item = store.sample(sample_id)
+        if item is None:
+            raise HTTPException(404, "학습 자료를 찾을 수 없습니다.")
+        return item
+
     @router.get("/samples/{sample_id}/image")
     def image(sample_id: int, thumbnail: bool = False):
         path = store.image_path(sample_id, thumbnail)
@@ -242,6 +327,12 @@ def create_training_router(require_write_access, service=None):
         if not store.label(sample_id, boxes):
             raise HTTPException(404, "학습 이미지를 찾을 수 없습니다.")
         return {"id": sample_id, "boxes": boxes}
+
+    @router.get("/jobs")
+    def history(offset: Annotated[int, Query(ge=0)] = 0,
+                limit: Annotated[int, Query(ge=1, le=50)] = 10):
+        service.reconcile_job()
+        return store.job_history(offset, limit)
 
     @router.get("/jobs/latest")
     def latest():
@@ -264,6 +355,25 @@ def create_training_router(require_write_access, service=None):
     @router.post("/jobs", status_code=202, dependencies=write)
     def start(options: TrainingOptions):
         return service.start(options)
+
+    @router.get("/jobs/{job_id}/validation")
+    def validation_images(job_id: UUID):
+        job, images, _ = service.validation(job_id.hex)
+        sample_ids = sorted(int(path.stem) for path in images.glob("*.jpg") if path.stem.isdecimal())
+        return {"ids": sample_ids, "split": (job["summary"] or {}).get("split"),
+                "confidence": BOAT_CONFIDENCE, "image_size": BOAT_IMAGE_SIZE}
+
+    @router.get("/jobs/{job_id}/validation/{sample_id}/image")
+    def validation_image(job_id: UUID, sample_id: Annotated[int, PathParam(gt=0)]):
+        _, images, _ = service.validation(job_id.hex)
+        image = images / f"{sample_id}.jpg"
+        if not image.is_file():
+            raise HTTPException(404, "해당 학습의 검증 이미지를 찾을 수 없습니다.")
+        return FileResponse(image, media_type="image/jpeg", headers={"Cache-Control": "no-store"})
+
+    @router.post("/jobs/{job_id}/validation/{sample_id}/compare", dependencies=write)
+    def compare_validation(job_id: UUID, sample_id: Annotated[int, PathParam(gt=0)]):
+        return service.compare(job_id.hex, sample_id)
 
     @router.get("/jobs/{job_id}/files/{kind}")
     def artifact(job_id: UUID, kind: Literal["weights", "report", "log"]):

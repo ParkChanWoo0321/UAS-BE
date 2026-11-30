@@ -1,39 +1,52 @@
-const angle = 47 * Math.PI / 180;
-const sine = Math.sin(angle);
-const cosine = Math.cos(angle);
-const mono = '"IBM Plex Mono", ui-monospace, "Liberation Mono", monospace';
+import { boundMapCenter, drawGeographicMap } from "./geographic-map.js?v=alt-geographic";
 const ui = '"Noto Sans KR", "Noto Sans CJK KR", "Malgun Gothic", sans-serif';
-const decimal = new Intl.NumberFormat("ko-KR", { maximumFractionDigits: 1 });
-const scientific = new Intl.NumberFormat("ko-KR", { notation: "scientific", maximumFractionDigits: 2 });
-const number = (value) => (Math.abs(value) < 1e6 ? decimal : scientific).format(value);
 const clamp = (value, low, high) => Math.max(low, Math.min(high, value));
 
-function rotated([east, north]) {
-  return [east * cosine + north * sine, east * sine - north * cosine];
+function screenAxes([east, north]) {
+  return [east, -north];
 }
 
-function projection(width, height, target, track) {
+function projection(width, height, target, track, camera) {
   let left = 0, right = 0, top = 0, bottom = 0;
   for (const point of (target ? [target, ...track] : track)) {
-    const [x, y] = rotated(point);
+    const [x, y] = screenAxes(point);
     left = Math.min(left, x);
     right = Math.max(right, x);
     top = Math.min(top, y);
     bottom = Math.max(bottom, y);
   }
-  const margin = width < 450 ? 22 : 47;
-  const scale = Math.min(
-    .404 * Math.min(width / 978, height / 452),
-    (width - margin * 2) / Math.max(1, right - left),
-    (height - margin * 2) / Math.max(1, bottom - top),
+  const edge = width < 450 ? 22 : 36;
+  const topMargin = Math.min(145, height / 3);
+  const bottomMargin = Math.min(68, height / 5);
+  const fitScale = Math.min(
+    width * .58 / 1218,
+    (width - edge * 2) / Math.max(1, right - left),
+    (height - topMargin - bottomMargin) / Math.max(1, bottom - top),
   );
-  const originX = clamp(width * 82 / 978, margin - left * scale, width - margin - right * scale);
-  const originY = clamp(height * 335 / 452, margin - top * scale, height - margin - bottom * scale);
+  const fitX = clamp(width * .182, edge - left * fitScale, width - edge - right * fitScale);
+  const fitY = clamp(height * .76, topMargin - top * fitScale, height - bottomMargin - bottom * fitScale);
+  const center = [width / 2, height / 2];
+  const scale = camera?.scale ?? fitScale;
+  let originX = fitX;
+  let originY = fitY;
+  if (camera) {
+    const [x, y] = screenAxes(boundMapCenter(camera.center, center[1], scale));
+    originX = center[0] - x * scale;
+    originY = center[1] - y * scale;
+  }
+  const reference = camera?.reference ?? { scale: fitScale / width, x: fitX / width, y: fitY / height };
+  const baseScale = reference.scale * width;
+  const gridZoom = clamp(scale / baseScale, 1 / 3, 8);
+  const gridX = originX - center[0] - (reference.x * width - center[0]) * gridZoom;
+  const gridY = originY - center[1] - (reference.y * height - center[1]) * gridZoom;
   return {
-    scale,
+    center, scale, baseScale, reference, gridZoom, gridX, gridY,
     map(point) {
-      const [x, y] = rotated(point);
+      const [x, y] = screenAxes(point);
       return [originX + x * scale, originY + y * scale];
+    },
+    unmap([x, y]) {
+      return screenAxes([(x - originX) / scale, (y - originY) / scale]);
     },
   };
 }
@@ -52,25 +65,37 @@ function line(ctx, points, color, width, dash = []) {
   ctx.setLineDash([]);
 }
 
-function grid(ctx, width, height) {
+function grid(ctx, width, height, plot) {
+  const stepX = clamp(58 * plot.gridZoom, 24, 175);
+  const stepY = clamp(56 * plot.gridZoom, 24, 175);
+  const offsetX = (2 * plot.gridZoom + (1 - plot.gridZoom) * plot.center[0] + plot.gridX) % stepX;
+  const offsetY = (2 * plot.gridZoom + (1 - plot.gridZoom) * plot.center[1] + plot.gridY) % stepY;
   ctx.beginPath();
-  for (let x = 2; x < width; x += 76) {
+  for (let x = offsetX; x < width; x += stepX) {
     ctx.moveTo(x + .5, 0);
     ctx.lineTo(x + .5, height);
   }
-  for (let y = 2; y < height; y += 73) {
+  for (let y = offsetY; y < height; y += stepY) {
     ctx.moveTo(0, y + .5);
     ctx.lineTo(width, y + .5);
   }
   ctx.lineWidth = 1;
-  ctx.strokeStyle = "#fcf6db20";
+  ctx.strokeStyle = "#c8dff333";
   ctx.stroke();
 }
 
 function marker(ctx, [x, y], radius, color, kind, heading = 0) {
   ctx.beginPath();
-  ctx.arc(x, y, radius, 0, Math.PI * 2);
-  ctx.fillStyle = "#153b35";
+  if (kind === "target") {
+    ctx.moveTo(x, y - radius);
+    ctx.lineTo(x + radius, y);
+    ctx.lineTo(x, y + radius);
+    ctx.lineTo(x - radius, y);
+    ctx.closePath();
+  } else if (kind === "home") {
+    ctx.arc(x, y, radius, 0, Math.PI * 2);
+  }
+  ctx.fillStyle = "#101f31";
   ctx.fill();
   ctx.lineWidth = 1.5;
   ctx.strokeStyle = color;
@@ -98,47 +123,35 @@ function marker(ctx, [x, y], radius, color, kind, heading = 0) {
   ctx.restore();
 }
 
-function tag(ctx, width, height, point, name, detail, tone, position) {
-  ctx.font = "500 11px " + mono;
-  const size = Math.max(position.min ?? 100, ctx.measureText(detail).width + 20);
-  const x = clamp(point[0] + position.x, 5, width - size - 5);
-  const y = clamp(point[1] + position.y, 5, height - 51);
+function tag(ctx, width, height, occupied, point, name) {
+  ctx.font = "500 11px " + ui;
+  const size = Math.max(74, ctx.measureText(name).width + 18);
+  const tagHeight = 25;
+  const [px, py] = point;
+  const gap = 4;
+  const placements = [[16, 3], [16, -33], [-size - 16, 3], [-size - 16, -33]].map(([dx, dy]) => ({
+    x: clamp(px + dx, 5, width - size - 5),
+    y: clamp(py + dy, 5, height - tagHeight - 5),
+    width: size, height: tagHeight,
+  }));
+  const box = placements.find(({ x, y }) => occupied.every((other) =>
+    x + size + gap <= other.x || x >= other.x + other.width + gap
+    || y + tagHeight + gap <= other.y || y >= other.y + other.height + gap)) ?? placements[0];
+  occupied.push(box);
   ctx.beginPath();
-  ctx.roundRect(x, y, size, 46, 7);
-  ctx.fillStyle = "#153b3b";
+  ctx.roundRect(box.x, box.y, size, tagHeight, 5);
+  ctx.fillStyle = "#101f31e6";
   ctx.fill();
   ctx.lineWidth = 1;
-  ctx.strokeStyle = "#51746a";
+  ctx.strokeStyle = "#c8ddf73b";
   ctx.stroke();
-  ctx.fillStyle = tone;
-  ctx.font = "bold 12px " + ui;
-  ctx.fillText(name, x + 10, y + 17);
-  ctx.font = "500 11px " + mono;
-  ctx.fillStyle = "#f1e6cf";
-  ctx.fillText(detail, x + 10, y + 33);
+  ctx.fillStyle = "#e6edff";
+  ctx.fillText(name, box.x + 9, box.y + 16);
 }
 
-function ruler(ctx, height, scale) {
-  const requested = 100 / scale;
-  const order = 10 ** Math.floor(Math.log10(requested));
-  const unit = [1, 2, 2.5, 5, 10].map((v) => v * order)
-    .reduce((a, b) => Math.abs(a - requested) < Math.abs(b - requested) ? a : b);
-  const length = unit * scale;
-  const x = 25, y = height - 28;
-  line(ctx, [[x, y + 4], [x, y], [x + length, y], [x + length, y + 4]], "#fff3d4", 1.5);
-  ctx.font = "500 11px " + mono;
-  const label = unit >= 1000 ? number(unit / 1000) + " km" : number(unit) + " m";
-  ctx.beginPath();
-  ctx.roundRect(x - 5, y - 28, ctx.measureText(label).width + 16, 20, 4);
-  ctx.fillStyle = "#153b3b";
-  ctx.fill();
-  ctx.fillStyle = "#fff3d4";
-  ctx.fillText(label, x + 1, y - 14);
-}
-
-export function drawFlightPlot(canvas, target, track, { current, returning }) {
+export function drawFlightPlot(canvas, target, track, { current, returning, stale, camera, segments, capture, area } = {}) {
   const width = canvas.clientWidth, height = canvas.clientHeight;
-  if (width < 56 || height < 56) return;
+  if (width < 100 || height < 80) return;
   const ratio = window.devicePixelRatio || 1;
   const pixelWidth = Math.round(width * ratio), pixelHeight = Math.round(height * ratio);
   if (canvas.width !== pixelWidth || canvas.height !== pixelHeight) {
@@ -148,35 +161,60 @@ export function drawFlightPlot(canvas, target, track, { current, returning }) {
   const ctx = canvas.getContext("2d");
   ctx.setTransform(ratio, 0, 0, ratio, 0, 0);
   ctx.clearRect(0, 0, width, height);
-  const { map, scale } = projection(width, height, target, track);
+  const points = capture ? [...track, capture] : track;
+  const plot = projection(width, height, target, points, camera);
+  const { map } = plot;
+  drawGeographicMap(ctx, canvas, plot, () => drawFlightPlot(canvas, target, track, {
+    current, returning, stale, camera, segments, capture, area,
+  }));
   const home = map([0, 0]), goal = target ? map(target) : null;
+  const position = current ? map(current) : null;
+  const visible = point => point && point[0] >= 0 && point[0] <= width && point[1] >= 0 && point[1] <= height;
+  const photoPoint = capture ? map(capture) : null;
+  const occupied = [home, goal, position, photoPoint].filter(visible)
+    .map(([x, y]) => ({ x: x - 15, y: y - 15, width: 30, height: 30 }));
   const path = track.map(map);
 
-  grid(ctx, width, height);
-  if (goal) {
-    line(ctx, [home, goal], "#122f2e99", 6);
-    line(ctx, [home, goal], "#fff0ca", 2.8, [6, 8]);
+  grid(ctx, width, height, plot);
+  if (area) {
+    const boundary = [
+      [area.east_min, area.north_min], [area.east_max, area.north_min],
+      [area.east_max, area.north_max], [area.east_min, area.north_max], [area.east_min, area.north_min],
+    ];
+    line(ctx, boundary.map(map), "#172f39", 4);
+    line(ctx, boundary.map(map), "#b0eee0", 2, [7, 6]);
   }
-  line(ctx, path, "#16382f", 7);
-  line(ctx, path, "#b5f0ce", 3.5);
-  if (current && returning) {
-    const route = [map(current), home];
-    line(ctx, route, "#2d3027", 6);
-    line(ctx, route, "#ffb28b", 3, [7, 6]);
+  if (goal) {
+    line(ctx, [home, goal], "#c3d8fb", 2, [5, 6]);
+  }
+  for (const part of segments ? segments.map(segment => segment.map(map)) : [path]) {
+    line(ctx, part, "#0f2339", 5);
+    line(ctx, part, "#83dfed", 2.5);
+    if (segments && part.length === 1 && visible(part[0])) marker(ctx, part[0], 5, "#83dfed", "home");
+  }
+  if (position && returning) {
+    const route = [position, home];
+    line(ctx, route, "#1f2b3e", 6);
+    line(ctx, route, "#ffc18e", 3, [7, 6]);
   }
 
-  marker(ctx, home, 12, "#fff3d4", "home");
-  tag(ctx, width, height, home, "출발점", "N 0 / E 0", "#fff3d4", { x: 19, y: 5, min: 104 });
-  if (goal) {
-    marker(ctx, goal, 16, "#ffb48b", "target");
-    tag(ctx, width, height, goal, "목표점", "N " + number(target[1]) + " / E " + number(target[0]), "#ffb48b", { x: 27, y: -33, min: 134 });
+  if (visible(home)) {
+    marker(ctx, home, 11, "#a5cffe", "home");
+    tag(ctx, width, height, occupied, home, "출발점");
   }
-  if (current) {
-    const position = map(current);
+  if (visible(goal)) {
+    marker(ctx, goal, 13, "#ffc18e", "target");
+    tag(ctx, width, height, occupied, goal, "목표점");
+  }
+  if (visible(position)) {
     const previous = path.at(-2);
     const heading = previous ? Math.atan2(position[1] - previous[1], position[0] - previous[0]) : -.4;
-    marker(ctx, position, 14, "#c6f4d8", "current", heading);
-    tag(ctx, width, height, position, "기체 위치", number(current[1]) + " / " + number(current[0]) + " m", "#cbf5d8", { x: -62, y: 18, min: 127 });
+    marker(ctx, position, 14, stale ? "#ffc18e" : "#7ce5ed", stale ? "home" : "current", heading);
+    tag(ctx, width, height, occupied, position, stale ? "마지막 확인 위치" : "기체 위치");
   }
-  ruler(ctx, height, scale);
+  if (visible(photoPoint)) {
+    marker(ctx, photoPoint, 12, "#abe9b5", "home");
+    tag(ctx, width, height, occupied, photoPoint, "촬영 위치");
+  }
+  return plot;
 }

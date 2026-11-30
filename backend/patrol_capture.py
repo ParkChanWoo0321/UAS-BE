@@ -10,6 +10,15 @@ import time
 
 LOG = logging.getLogger(__name__)
 CAMERA = Path(__file__).with_name("patrol_camera.py").resolve()
+CAMERA_FRAME_TIMEOUT = 5
+MODEL_WARMUP_TIMEOUT = 60
+CAPTURE_CHECKS = ("camera_ready", "model_ready", "capture_storage_ready")
+
+
+class CapturePreparationError(Exception):
+    def __init__(self, step):
+        self.step = step
+        super().__init__(step)
 
 
 def patrol_position(telemetry):
@@ -29,11 +38,14 @@ class PatrolCapture:
         self.directory = directory
         self.run_id = run_id
         self.log_dir = Path(log_dir)
+        self.status_file = self.log_dir / "patrol-camera-status.json"
         self.model = model or self._base_weights
         self.weights = None
         self.process = None
         self.retry_at = 0.0
-        self.checked_at = 0.0
+        self.enabled = True
+        self.patrolled = False
+        self.worker_error = False
 
     @staticmethod
     def _base_weights():
@@ -41,13 +53,108 @@ class PatrolCapture:
         bundled = CAMERA.parent.parent / "ChineseFishingVessel_ws/yolov8n.pt"
         return Path(os.environ.get("MARITIME_TRAINING_WEIGHTS") or (bundled if bundled.is_file() else installed)).resolve()
 
-    def _start(self):
+    def _start(self, *, preflight=False):
+        args = [self.launcher, "exec", "env", "OMP_NUM_THREADS=1", "OPENBLAS_NUM_THREADS=1", "MKL_NUM_THREADS=1",
+                "nice", "-n", "8", "python3", "-B", CAMERA, str(self.directory), str(self.run_id),
+                str(self.weights), "--status-file", str(self.status_file)]
+        if preflight:
+            args.append("--preflight")
         with (self.log_dir / "patrol-camera.log").open("ab") as log:
             self.process = subprocess.Popen(
-                [self.launcher, "exec", "python3", "-B", CAMERA, str(self.directory), str(self.run_id), str(self.weights)],
+                args,
                 stdin=subprocess.PIPE, stdout=log, stderr=subprocess.STDOUT, bufsize=0,
             )
         os.set_blocking(self.process.stdin.fileno(), False)
+        self.worker_error = False
+
+    def _load_weights(self):
+        if self.weights is None:
+            weights = Path(self.model())
+            if not weights.is_file():
+                raise OSError("Patrol model file is missing")
+            self.weights = weights
+
+    def _status(self):
+        try:
+            status = json.loads(self.status_file.read_text(encoding="utf-8"))
+            return status if isinstance(status, dict) else {}
+        except (OSError, ValueError):
+            return {}
+
+    def _start_preflight(self):
+        if self.process is None:
+            try:
+                self._load_weights()
+            except (OSError, sqlite3.Error) as error:
+                raise CapturePreparationError("model_ready") from error
+            try:
+                self._start(preflight=True)
+            except OSError as error:
+                raise CapturePreparationError("camera_ready") from error
+
+    def _preflight_status(self):
+        status = self._status()
+        if self.process.poll() is not None:
+            step = status.get("preflight_error")
+            self.worker_error = True
+            raise CapturePreparationError(step if step in CAPTURE_CHECKS else "camera_ready")
+        return status
+
+    def warmup(self, cancelled):
+        self._start_preflight()
+        deadline = time.monotonic() + MODEL_WARMUP_TIMEOUT
+        while not cancelled.wait(0.25):
+            if self._preflight_status().get("model_loaded"):
+                return
+            if time.monotonic() >= deadline:
+                raise CapturePreparationError("model_ready")
+
+    def preflight_step(self):
+        self._start_preflight()
+        status = self._preflight_status()
+        frame_at = status.get("frame_at")
+        if not isinstance(frame_at, (int, float)) or not 0 <= time.time() - frame_at < CAMERA_FRAME_TIMEOUT:
+            return "camera_ready"
+        if not status.get("model_ready"):
+            return "model_ready"
+        if not status.get("storage_ready"):
+            return "capture_storage_ready"
+        return None
+
+    def diagnostics(self, telemetry=None, enabled=None, *, final=False):
+        if enabled is not None:
+            self.enabled = enabled
+        position = patrol_position(telemetry) if telemetry else None
+        self.patrolled |= self.enabled and position is not None
+        status = self._status()
+        stage = status.get("stage")
+        if final:
+            if status.get("videos"):
+                stage = "saved"
+            elif status.get("save_errors"):
+                stage = "storage_error"
+            elif self.worker_error:
+                stage = "camera_error"
+            elif status.get("detections"):
+                stage = "detected"
+            elif status.get("analyses"):
+                stage = "no_detection"
+            elif status.get("frames"):
+                stage = "analysis_incomplete"
+            elif self.patrolled:
+                stage = "no_camera_frames"
+            else:
+                stage = "patrol_not_reached" if self.enabled else "disabled"
+        else:
+            if not self.enabled:
+                stage = "disabled"
+            elif self.worker_error and stage != "storage_error":
+                stage = "camera_error"
+            elif not position:
+                stage = "patrol_ended" if self.patrolled else "patrol_waiting"
+        if not stage:
+            stage = "camera_waiting" if self.patrolled else "patrol_waiting" if self.enabled else "disabled"
+        return {**status, "stage": stage}
 
     def update(self, telemetry, enabled=True):
         position = patrol_position(telemetry) if enabled else None
@@ -55,16 +162,10 @@ class PatrolCapture:
             return
         now = time.monotonic()
         try:
-            if not self.checked_at or now - self.checked_at >= 1:
-                weights = self.model()
-                if weights != self.weights:
-                    self.close()
-                    self.weights = weights
-                    self.retry_at = 0
-                self.checked_at = now
             if self.process is None:
                 if position is None or now < self.retry_at:
                     return
+                self._load_weights()
                 self._start()
             if self.process.poll() is not None:
                 raise OSError(f"Patrol camera exited with {self.process.returncode}")
@@ -75,6 +176,7 @@ class PatrolCapture:
             pass
         except (OSError, sqlite3.Error):
             self.close()
+            self.worker_error = True
             if now >= self.retry_at:
                 LOG.warning("Patrol capture unavailable for run %s (see patrol-camera.log)", self.run_id, exc_info=True)
             self.retry_at = now + 5

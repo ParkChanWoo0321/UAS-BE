@@ -1,0 +1,161 @@
+// Spherical coordinates from worlds/sea_mission.sdf. Match PX4's reference
+// radius when converting local metres into a north-up Web Mercator basemap.
+const originLatitude = 37.412173071650805 * Math.PI / 180;
+const originLongitude = -121.998878727967;
+const origin = [(originLongitude + 180) / 360, (1 - Math.asinh(Math.tan(originLatitude)) / Math.PI) / 2];
+const metresPerWorld = 2 * Math.PI * 6_371_000 * Math.cos(originLatitude);
+const base = "https://basemap.nationalmap.gov/arcgis/rest/services/USGSImageryOnly/MapServer/tile";
+const assetFolder = new URL("./basemap/", import.meta.url);
+const frameDelay = 110;
+const tileLimit = 192;
+
+const local = [];
+const tiles = new Map();
+const views = new Map();
+let loadingAtlas = false;
+let repaintFrame = 0;
+
+const clamp = (value, min, max) => Math.max(min, Math.min(max, value));
+const formatMapPoint = ([east, north]) => [origin[0] + east / metresPerWorld, origin[1] - north / metresPerWorld];
+
+export function boundMapCenter([east, north], halfHeight, scale) {
+  const margin = halfHeight / scale;
+  const south = (origin[1] - 1) * metresPerWorld + margin;
+  const top = origin[1] * metresPerWorld - margin;
+  return [east, south <= top ? clamp(north, south, top) : (south + top) / 2];
+}
+
+function repaintVisible() {
+  if (repaintFrame) return;
+  repaintFrame = requestAnimationFrame(() => {
+    repaintFrame = 0;
+    for (const [canvas, view] of views) {
+      if (canvas.clientWidth && canvas.clientHeight) view.redraw();
+    }
+  });
+}
+
+function picture(url, ready, failed, external = false) {
+  const image = new Image();
+  image.decoding = "async";
+  if (external) {
+    image.crossOrigin = "anonymous";
+    image.referrerPolicy = "no-referrer";
+  }
+  image.onload = ready;
+  image.onerror = failed;
+  image.src = url;
+  return image;
+}
+
+function loadLocalAtlas() {
+  if (loadingAtlas) return;
+  loadingAtlas = true;
+  fetch(new URL("coverage.json", assetFolder))
+    .then(response => {
+      if (!response.ok) throw new Error("Local basemap unavailable");
+      return response.json();
+    })
+    .then(entries => {
+      for (const entry of entries) {
+        const fraction = 1 / 2 ** entry.zoom;
+        const layer = {
+          x: entry.x * fraction, y: entry.y * fraction,
+          width: entry.columns * fraction, height: entry.rows * fraction, ready: false,
+        };
+        layer.image = picture(new URL(entry.asset, assetFolder), () => {
+          layer.ready = true;
+          repaintVisible();
+        }, () => {});
+        local.push(layer);
+      }
+    })
+    .catch(() => {}); // The public tile service can still load if a local asset is missing.
+}
+
+function getTiles(plot, bounds) {
+  const target = Math.log2(metresPerWorld * plot.scale / 256);
+  const z = clamp(Math.round(target), 0, 16);
+  if (!Number.isFinite(target) || bounds.east - bounds.west > 4
+    || bounds.north >= 1 || bounds.south <= 0) return [];
+  const count = 2 ** z;
+  const startX = Math.floor(bounds.west * count);
+  const endX = Math.ceil(bounds.east * count);
+  const startY = clamp(Math.floor(bounds.north * count), 0, count);
+  const endY = clamp(Math.ceil(bounds.south * count), 0, count);
+  const result = [];
+  for (let x = startX; x < endX; x++) {
+    const wrappedX = ((x % count) + count) % count;
+    for (let y = startY; y < endY; y++) {
+      result.push({ key: z + "/" + y + "/" + wrappedX, x: x / count, y: y / count, size: 1 / count });
+    }
+  }
+  return result;
+}
+
+function queueTiles(view, visible) {
+  const key = visible.map(tile => tile.key).join(",");
+  if (key === view.key) return;
+  view.key = key;
+  clearTimeout(view.timer);
+  view.timer = setTimeout(() => {
+    for (const tile of visible) {
+      if (tiles.has(tile.key)) continue;
+      if (tiles.size >= tileLimit) tiles.delete(tiles.keys().next().value);
+      const record = { ready: false };
+      record.image = picture(base + "/" + tile.key + "?blankTile=false", () => {
+        record.ready = true;
+        repaintVisible();
+      }, () => {}, true);
+      tiles.set(tile.key, record);
+    }
+  }, frameDelay);
+}
+
+function drawLayer(ctx, layer, bounds) {
+  if (!layer.ready || layer.y >= bounds.south || layer.y + layer.height <= bounds.north) return;
+  const first = Math.floor(bounds.west - layer.x - layer.width) + 1;
+  const end = Math.ceil(bounds.east - layer.x);
+  if (end - first > 6) return;
+  for (let wrap = first; wrap < end; wrap++) {
+    ctx.drawImage(layer.image, layer.x + wrap, layer.y, layer.width, layer.height);
+  }
+}
+
+export function drawGeographicMap(ctx, canvas, plot, redraw) {
+  loadLocalAtlas();
+  let view = views.get(canvas);
+  if (!view) {
+    view = { key: null, timer: 0, redraw };
+    views.set(canvas, view);
+  }
+  view.redraw = redraw;
+
+  const width = canvas.clientWidth;
+  const height = canvas.clientHeight;
+  const [west, north] = formatMapPoint(plot.unmap([0, 0]));
+  const [east, south] = formatMapPoint(plot.unmap([width, height]));
+  const bounds = { west, north, east, south };
+  if (![west, north, east, south].every(Number.isFinite) || Math.abs(west) > 1e6 || Math.abs(east) > 1e6) {
+    queueTiles(view, []);
+    return;
+  }
+  const visible = getTiles(plot, bounds);
+  queueTiles(view, visible);
+
+  const [homeX, homeY] = plot.map([0, 0]);
+  const scale = metresPerWorld * plot.scale;
+  ctx.save();
+  ctx.transform(scale, 0, 0, scale, homeX - origin[0] * scale, homeY - origin[1] * scale);
+  for (const layer of local) drawLayer(ctx, layer, bounds);
+  for (const tile of visible) {
+    const loaded = tiles.get(tile.key);
+    if (loaded?.ready) {
+      const size = tile.size + .25 / scale;
+      ctx.drawImage(loaded.image, tile.x, tile.y, size, size);
+    }
+  }
+  ctx.restore();
+  ctx.fillStyle = "#12283b46";
+  ctx.fillRect(0, 0, width, height);
+}

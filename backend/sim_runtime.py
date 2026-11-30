@@ -4,6 +4,7 @@ The web runs use PX4's native navigation and never start the separate Offboard
 mission node. That node remains available through the original launcher.
 """
 
+import argparse
 import os
 from pathlib import Path
 import shutil
@@ -12,13 +13,22 @@ import sys
 import time
 from xml.etree import ElementTree
 
+if __package__:
+    from .live_camera import FRAME_NAME
+else:
+    from live_camera import FRAME_NAME
+
 WORLD = "sea_mission"
 CAMERA_TOPIC = "/camera"
+CAMERA_TRIGGER_TOPIC = f"{CAMERA_TOPIC}/trigger"
+WORLD_CLOCK_TOPIC = f"/world/{WORLD}/clock"
+GAZEBO_LOCAL_IP = "127.0.0.1"
 VEHICLE = "standard_vtol_gimbal_0"
 GIMBAL_COMMAND = f"/model/{VEHICLE}/command"
+WORLD_CLOCK_TIMEOUT = 90
 
 
-def camera_resources(log_dir, project):
+def camera_resources(log_dir, project, *, paced=False):
     # The virtual machine renders in software. Keep the navigation sensors and the
     # original world intact, and use a lower-rate patrol camera for this run.
     original = project / "models/gimbal"
@@ -32,8 +42,18 @@ def camera_resources(log_dir, project):
     for name, value in {
         "update_rate": "8", "camera/image/width": "640", "camera/image/height": "360",
         "camera/horizontal_fov": "0.72", "visualize": "false",
+        "camera/clip/far": "2500",
     }.items():
         sensor.find(name).text = value
+    camera = sensor.find("camera")
+    if paced:
+        ElementTree.SubElement(camera, "triggered").text = "true"
+        ElementTree.SubElement(camera, "trigger_topic").text = CAMERA_TRIGGER_TOPIC
+    image = camera.find("image")
+    anti_aliasing = image.find("anti_aliasing")
+    if anti_aliasing is None:
+        anti_aliasing = ElementTree.SubElement(image, "anti_aliasing")
+    anti_aliasing.text = "0"
     model.write(gimbal / "model.sdf", encoding="utf-8", xml_declaration=True)
     shutil.copyfile(original / "model.config", gimbal / "model.config")
     for source in original.iterdir():
@@ -42,18 +62,56 @@ def camera_resources(log_dir, project):
     return resources
 
 
-def run(log_dir):
+def wait_for_world_clock(gazebo, env):
+    topic = WORLD_CLOCK_TOPIC
+    deadline = time.monotonic() + WORLD_CLOCK_TIMEOUT
+    while gazebo.poll() is None and (remaining := deadline - time.monotonic()) > 0:
+        try:
+            sample = subprocess.run(
+                ["gz", "topic", "-e", "-t", topic, "-n", "2"],
+                capture_output=True, text=True, timeout=min(8, remaining), env=env,
+            )
+        except subprocess.TimeoutExpired:
+            continue
+        if sample.returncode == 0 and sample.stdout.count("sim {") >= 2:
+            print(f"Gazebo clock ready on {topic}", flush=True)
+            return
+        time.sleep(0.5)
+    raise RuntimeError(f"Gazebo did not publish its clock on {topic} · gazebo.log 확인")
+
+
+def prepare_px4_state(state, etc):
+    state.mkdir()
+    # PX4's SITL rcS sources this hook after loading the airframe parameters.
+    (state / "px4-rc.params").write_text("param set UXRCE_DDS_SYNCT 0\n", encoding="utf-8")
+
+    # This SITL binary prefixes relative MAVLink FTP paths with ".". Expose
+    # only its advertised metadata at the resulting run-local path.
+    metadata = state / ".etc" / "extras"
+    metadata.mkdir(parents=True)
+    for name in ("component_general", "parameters", "all_events", "actuators"):
+        filename = name + ".json.xz"
+        source = etc / "extras" / filename
+        if source.is_file():
+            shutil.copyfile(source, metadata / filename)
+
+
+def run(log_dir, *, software_rendering=False):
     home = Path.home()
     project = Path(__file__).resolve().parent.parent
     build = home / "PX4-Autopilot/build/px4_sitl_default"
     state = log_dir / "px4"
-    state.mkdir()
+    etc = build / "etc"
     binary = build / "bin/px4"
     world = Path(os.environ["PX4_GZ_WORLDS"]) / f"{WORLD}.sdf"
     if not world.is_file() or not binary.is_file():
         raise RuntimeError("설치된 PX4 또는 Gazebo 해안 월드를 찾을 수 없어요.")
+    prepare_px4_state(state, etc)
     env = os.environ.copy()
-    resources = camera_resources(log_dir, project)
+    # This Gazebo server and its clients run on the same host. Match the PX4
+    # launcher and avoid discovery over the VM and Docker network interfaces.
+    env["GZ_IP"] = GAZEBO_LOCAL_IP
+    resources = camera_resources(log_dir, project, paced=software_rendering)
     env["GZ_SIM_RESOURCE_PATH"] = str(resources) + os.pathsep + env.get("GZ_SIM_RESOURCE_PATH", "")
     children = {}
 
@@ -65,16 +123,27 @@ def run(log_dir):
 
     try:
         start("agent", ["MicroXRCEAgent", "udp4", "-p", "8888"])
+        if software_rendering:
+            print("Gazebo camera uses phase-based rendering (software graphics)", flush=True)
         start("gazebo", ["gz", "sim", "--verbose=1", "-r", "-s", str(world)], env=env)
-        start("sitl", [str(binary), "-d", "-w", str(state), str(build / "etc")], cwd=state, env={
+        wait_for_world_clock(children["gazebo"], env)
+        start("sitl", [str(binary), "-d", "-w", str(state), str(etc)], cwd=state, env={
             **env, "PX4_GZ_STANDALONE": "1", "PX4_GZ_WORLD": WORLD,
             "PX4_SIM_MODEL": "gz_standard_vtol_gimbal",
+            "PATH": str(state) + os.pathsep + env.get("PATH", ""),
         })
         start("bridge", ["ros2", "run", "ros_gz_bridge", "parameter_bridge",
-                         f"{CAMERA_TOPIC}@sensor_msgs/msg/Image[gz.msgs.Image"])
+                         f"{CAMERA_TOPIC}@sensor_msgs/msg/Image[gz.msgs.Image",
+                         f"{WORLD_CLOCK_TOPIC}@rosgraph_msgs/msg/Clock[gz.msgs.Clock",
+                         "--ros-args", "-r", f"{WORLD_CLOCK_TOPIC}:=/clock"], env=env)
+        try:
+            start("live-camera", [sys.executable, "-B", str(Path(__file__).with_name("live_camera.py")),
+                                  str(log_dir / FRAME_NAME), CAMERA_TOPIC])
+        except OSError as error:
+            print(f"Could not start the camera preview: {error}", file=sys.stderr, flush=True)
         while True:
             for name, process in children.items():
-                if process.poll() is not None:
+                if name != "live-camera" and process.poll() is not None:
                     raise RuntimeError(f"{name} 종료 · {name}.log 확인")
             time.sleep(0.5)
     finally:
@@ -90,4 +159,8 @@ def run(log_dir):
 
 
 if __name__ == "__main__":
-    run(Path(sys.argv[1]))
+    parser = argparse.ArgumentParser()
+    parser.add_argument("log_dir", type=Path)
+    parser.add_argument("--software-rendering", action="store_true")
+    args = parser.parse_args()
+    run(args.log_dir, software_rendering=args.software_rendering)

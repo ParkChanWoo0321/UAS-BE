@@ -1,12 +1,16 @@
 import argparse
+from contextlib import redirect_stdout
+import json
 import math
 import os
 import random
 import shutil
+import sys
 import traceback
 from collections import defaultdict
 from pathlib import Path
 
+from .detection_settings import BOAT_CONFIDENCE, BOAT_IMAGE_SIZE
 from .training_data import TrainingData, write_json
 
 MAX_VIDEO_FRAMES = 32
@@ -137,8 +141,6 @@ def make_dataset(store, folder, samples):
 
 
 def train_model(root, job_id, weights):
-    import json
-
     store = TrainingData(root)
     folder = root / "jobs" / job_id
     store.update_job(job_id, status="running", pid=os.getpid())
@@ -191,6 +193,30 @@ def train_model(root, job_id, weights):
         raise
 
 
+def compare_models(image, base_weights, trained_weights):
+    os.environ.setdefault("YOLO_AUTOINSTALL", "false")
+    os.environ.setdefault("YOLO_OFFLINE", "true")
+    with redirect_stdout(sys.stderr):
+        import torch
+        from ultralytics import YOLO
+
+        torch.set_num_threads(min(4, os.cpu_count() or 1))
+        predictions = {}
+        for key, weights in (("base", base_weights), ("trained", trained_weights)):
+            model = YOLO(str(weights), task="detect")
+            boats = [index for index, name in model.names.items() if name.casefold() == "boat"]
+            if not boats:
+                raise ValueError(f"No boat class in {weights.name}")
+            result = model.predict(str(image), classes=boats, conf=BOAT_CONFIDENCE, imgsz=BOAT_IMAGE_SIZE,
+                                   device="cpu", verbose=False)[0]
+            predictions[key] = [
+                {"left": left, "top": top, "right": right, "bottom": bottom, "confidence": confidence}
+                for (left, top, right, bottom), confidence
+                in zip(result.boxes.xyxyn.tolist(), result.boxes.conf.tolist())
+            ]
+    print(json.dumps(predictions, allow_nan=False))
+
+
 def main():
     parser = argparse.ArgumentParser()
     commands = parser.add_subparsers(dest="command", required=True)
@@ -202,11 +228,17 @@ def main():
     train.add_argument("root", type=Path)
     train.add_argument("job")
     train.add_argument("weights", type=Path)
+    compare = commands.add_parser("compare")
+    compare.add_argument("image", type=Path)
+    compare.add_argument("base", type=Path)
+    compare.add_argument("trained", type=Path)
     args = parser.parse_args()
     if args.command == "prepare":
         prepare_media(args.source, args.kind, args.output)
-    else:
+    elif args.command == "train":
         train_model(args.root, args.job, args.weights)
+    else:
+        compare_models(args.image, args.base, args.trained)
 
 
 if __name__ == "__main__":
