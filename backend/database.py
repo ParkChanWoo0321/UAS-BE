@@ -1,8 +1,16 @@
 import os
 from contextlib import closing, contextmanager
+from datetime import datetime, time, timedelta, timezone
 from pathlib import Path
+from zoneinfo import ZoneInfo
 
 import pymysql
+
+
+def korean_day(day):
+    start = datetime.combine(day, time.min, ZoneInfo("Asia/Seoul")).astimezone(timezone.utc)
+    start = start.replace(tzinfo=None)
+    return start, start + timedelta(days=1)
 
 
 class Database:

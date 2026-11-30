@@ -48,6 +48,12 @@ class TrainingData:
                 CREATE UNIQUE INDEX IF NOT EXISTS single_training_job
                     ON job ((1)) WHERE status IN ('queued', 'running');
                 CREATE INDEX IF NOT EXISTS samples_by_source ON sample (source_id, frame);
+                CREATE INDEX IF NOT EXISTS source_by_name ON source (name);
+                CREATE TABLE IF NOT EXISTS capture_source (
+                    run_id TEXT NOT NULL, capture_id TEXT NOT NULL,
+                    source_id TEXT NOT NULL REFERENCES source(id) ON DELETE CASCADE,
+                    PRIMARY KEY (run_id, capture_id)
+                );
                 CREATE TABLE IF NOT EXISTS sample_sequence (
                     id INTEGER PRIMARY KEY CHECK (id = 1), next_id INTEGER NOT NULL
                 );
@@ -192,7 +198,7 @@ class TrainingData:
         item["boxes"] = json.loads(annotation) if annotation is not None else None
         return item
 
-    def samples(self, view, offset, limit):
+    def samples(self, view, offset, limit, source_id=None):
         filters = {
             "all": "1 = 1",
             "pending": "annotation IS NULL",
@@ -200,6 +206,10 @@ class TrainingData:
             "negative": "annotation = '[]'",
         }
         conditions = filters[view]
+        parameters = ()
+        if source_id is not None:
+            conditions += " AND source_id = ?"
+            parameters = (source_id,)
         with self.connect() as db:
             db.execute("BEGIN")
             stats = dict(db.execute("""
@@ -211,9 +221,68 @@ class TrainingData:
                 SELECT sample.*, source.name, source.kind
                 FROM sample JOIN source ON source.id = source_id
                 WHERE {conditions} ORDER BY sample.id LIMIT ? OFFSET ?
-            """, (limit, offset)).fetchall()
-            count = db.execute(f"SELECT count(*) FROM sample WHERE {conditions}").fetchone()[0]
+            """, (*parameters, limit, offset)).fetchall()
+            count = db.execute(f"SELECT count(*) FROM sample WHERE {conditions}", parameters).fetchone()[0]
         return {"items": [self._sample(row) for row in data], "count": count, "stats": stats}
+
+    def video_sources(self):
+        with self.connect() as db:
+            return [dict(row) for row in db.execute("""
+                SELECT source.id, source.name, count(sample.id) AS images
+                FROM source JOIN sample ON sample.source_id = source.id
+                WHERE source.kind = 'video'
+                GROUP BY source.id, source.name ORDER BY source.name, source.id
+            """)]
+
+    @staticmethod
+    def capture_name(run_id, capture_id):
+        return f"촬영 #{run_id} · {capture_id[:12]}.jpg"
+
+    def capture_samples(self, captures):
+        if not captures:
+            return {}
+        values = ", ".join("(?, ?, ?)" for _ in captures)
+        parameters = [value for run_id, capture_id in captures
+                      for value in (str(run_id), capture_id, self.capture_name(run_id, capture_id))]
+        with self.connect() as db:
+            rows = db.execute(f"""
+                WITH selection(run_id, capture_id, legacy_name) AS (VALUES {values})
+                SELECT r.run_id, r.capture_id, s.id AS sample_id, s.annotation IS NOT NULL AS reviewed
+                FROM selection r
+                LEFT JOIN capture_source c USING (run_id, capture_id)
+                LEFT JOIN source legacy ON c.source_id IS NULL AND legacy.kind = 'image'
+                                       AND legacy.name = r.legacy_name
+                JOIN sample s ON s.source_id = COALESCE(c.source_id, legacy.id)
+                ORDER BY s.id
+            """, parameters)
+            result = {}
+            for row in rows:
+                result.setdefault((row["run_id"], row["capture_id"]),
+                                  {"sample_id": row["sample_id"], "reviewed": bool(row["reviewed"])})
+            return result
+
+    def link_capture(self, run_id, capture_id, source_id):
+        with self.connect() as db:
+            db.execute("BEGIN IMMEDIATE")
+            row = db.execute("""
+                SELECT id AS sample_id, annotation IS NOT NULL AS reviewed FROM sample
+                WHERE source_id = ? ORDER BY id LIMIT 1
+            """, (source_id,)).fetchone()
+            if row is None:
+                return None
+            db.execute("""
+                INSERT INTO capture_source (run_id, capture_id, source_id) VALUES (?, ?, ?)
+                ON CONFLICT (run_id, capture_id) DO UPDATE SET source_id = excluded.source_id
+            """, (str(run_id), capture_id, source_id))
+            return {"sample_id": row["sample_id"], "reviewed": bool(row["reviewed"])}
+
+    def sample(self, sample_id):
+        with self.connect() as db:
+            row = db.execute("""
+                SELECT sample.*, source.name, source.kind FROM sample
+                JOIN source ON source.id = source_id WHERE sample.id = ?
+            """, (sample_id,)).fetchone()
+        return self._sample(row) if row else None
 
     def label(self, sample_id, boxes):
         annotation = None if boxes is None else json.dumps(boxes, separators=(",", ":"))
@@ -265,6 +334,16 @@ class TrainingData:
         with self.connect() as db:
             row = db.execute(query, (job_id,) if job_id else ()).fetchone()
         return self._job(row)
+
+    def job_history(self, offset, limit):
+        with self.connect() as db:
+            db.execute("BEGIN")
+            total = db.execute("SELECT count(*) FROM job").fetchone()[0]
+            rows = db.execute("""
+                SELECT id, status, epochs, image_size, epoch, summary, message, created_at
+                FROM job ORDER BY rowid DESC LIMIT ? OFFSET ?
+            """, (limit, offset)).fetchall()
+        return {"total": total, "items": [self._job(row) for row in rows]}
 
     @staticmethod
     def _job(row):

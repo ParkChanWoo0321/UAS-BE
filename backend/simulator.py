@@ -1,6 +1,8 @@
-from datetime import datetime
+from collections import deque
+from datetime import datetime, timezone
 import json
 import logging
+import math
 import os
 from pathlib import Path
 import select
@@ -11,16 +13,50 @@ import time
 
 import pymysql
 
-from .desktop_views import open_desktop_views
-from .patrol_capture import PatrolCapture
+from .desktop_views import open_gazebo_view, open_ground_control, stop_ground_control
+from .live_camera import FRAME_NAME
+from .patrol_capture import CAPTURE_CHECKS, CapturePreparationError, PatrolCapture
+from .sim_runtime import GAZEBO_LOCAL_IP
 
 LOG = logging.getLogger(__name__)
 ROOT = Path(__file__).resolve().parent
+TRACK_SAMPLE_SECONDS = 1.0
 FLIGHT_STEPS = {"takeoff", "cruise", "patrol", "returning", "landed"}
+WORLD_TIMEOUT = 145
+PREPARATION_TIMEOUT = 120
+ARMING_TIMEOUT = 35
+FLIGHT_CHECKS = ("px4_ready", "position_ready", "px4_checks_ready", "desktop_ready")
+CHECK_MESSAGES = {
+    "docker_ready": "Docker 실행 환경을 준비하지 못했어요.",
+    "gazebo_ready": "Gazebo 해안 월드의 응답을 확인하지 못했어요.",
+    "px4_ready": "이 시뮬레이션의 PX4 연결을 확인하지 못했어요.",
+    "position_ready": "PX4 위치 추정이 준비되지 않았어요.",
+    "px4_checks_ready": "PX4의 이륙 전 점검이 완료되지 않았어요.",
+    "desktop_ready": "Gazebo 3D 창을 열어 기체 추적을 시작하지 못했어요.",
+    "camera_ready": "시뮬레이션 카메라 영상을 받을 수 없어요.",
+    "model_ready": "선박 감지 모델을 불러오거나 실행하지 못했어요.",
+    "capture_storage_ready": "촬영 사진 또는 영상의 시험 저장에 실패했어요.",
+    "authorization_saved": "MySQL에 이륙 승인 상태를 저장하지 못했어요.",
+}
+RENDERING_MODE_CHECK = """
+case "${LIBGL_ALWAYS_SOFTWARE:-}" in
+  1|true) echo software; exit 0 ;;
+esac
+case "${GALLIUM_DRIVER:-}" in
+  llvmpipe|softpipe) echo software ;;
+  *) echo default ;;
+esac
+"""
 
 
 class ControlError(Exception):
     pass
+
+
+class PreflightError(ControlError):
+    def __init__(self, step, message=None):
+        self.step = step
+        super().__init__(message or CHECK_MESSAGES[step])
 
 
 class Simulator:
@@ -35,10 +71,13 @@ class Simulator:
         self.current = None
         self.thread = None
         self.worker = None
+        self.ground_control_thread = None
         self.stop_requested = threading.Event()
         self.bootstrapped = False
         self.last_update = 0.0
         self.last_persisted = 0.0
+        self.last_track_sample = 0.0
+        self.track_pending = deque(maxlen=120)
         self.return_pending = False
 
     def snapshot(self):
@@ -69,9 +108,21 @@ class Simulator:
                 raise ControlError("진행 중인 시뮬레이션을 종료한 뒤 다시 실행해 주세요.")
             if not self.launcher.is_file():
                 raise ControlError("설치된 maritime 실행 도구를 찾을 수 없어요.")
-            run = self.store.create(target)
+            preflight = {
+                "stage": "checking", "step": "docker_ready",
+                "capture_required": self.capture_enabled is None or self.capture_enabled(),
+                "desktop_required": os.environ.get("MARITIME_DESKTOP_VIEWS", "1") != "0",
+            }
+            run = self.store.create(target, telemetry={"preflight": preflight})
             self._spawn(run, resume=False)
             return dict(run)
+
+    def camera_preview(self, run_id):
+        with self.guard:
+            run = self.current
+            if not run or run["id"] != run_id or not run["active"] or self.stop_requested.is_set():
+                return False, None
+            return True, Path(run["log_dir"]) / FRAME_NAME if run["log_dir"] else None
 
     def return_to_launch(self, run_id):
         with self.guard:
@@ -129,7 +180,9 @@ class Simulator:
     def _spawn(self, run, resume):
         self.current = run
         self.stop_requested = threading.Event()
-        self.last_update = self.last_persisted = 0.0
+        self.ground_control_thread = None
+        self.last_update = self.last_persisted = self.last_track_sample = 0.0
+        self.track_pending.clear()
         self.return_pending = False
         self.thread = threading.Thread(target=self._operate, args=(run, resume), daemon=True)
         self.thread.start()
@@ -144,11 +197,14 @@ class Simulator:
             and not self.return_pending and not self.stop_requested.is_set()
         )
 
-    def _persist(self):
+    def _persist(self, *, required=False):
         try:
-            self.store.update(self.current)
+            self.store.update(self.current, self.track_pending, require_active=required)
+            self.track_pending.clear()
             self.last_persisted = time.monotonic()
-        except pymysql.MySQLError:
+        except (pymysql.MySQLError, LookupError) as error:
+            if required:
+                raise PreflightError("authorization_saved") from error
             LOG.exception("Could not persist simulator run %s.", self.current["id"])
 
     def _claim_run(self):
@@ -165,62 +221,124 @@ class Simulator:
             marker.unlink()
         return str(directory)
 
-    def _open_desktop(self, logs, ready):
-        ground_control = None
+    def _open_gazebo(self, logs, finished, ready, *, lightweight):
+        if self._marker() != logs or finished.is_set():
+            return
         try:
-            if self._marker() == logs and not self.stop_requested.is_set():
-                ground_control = open_desktop_views(self.launcher, logs)
-        finally:
-            if self._marker() == logs:
+            gui = open_gazebo_view(self.launcher, logs, finished, lightweight=lightweight)
+        except (OSError, subprocess.SubprocessError):
+            LOG.warning("Could not open the Gazebo view for %s", logs, exc_info=True)
+            gui = None
+        if gui is not None:
+            if self._marker() == logs and not finished.is_set():
                 ready.touch()
+            gui.wait()
+        if self._marker() == logs and not finished.is_set():
+            ready.with_suffix(".error").touch()
+
+    def _open_ground_control(self, logs, finished):
+        if self._marker() != logs or finished.is_set():
+            return
+        ground_control = open_ground_control(logs)
         if ground_control is not None:
-            ground_control.wait()
+            while self._marker() == logs and not finished.wait(1):
+                ground_control.poll()
+            stop_ground_control(ground_control)
 
     def _operate(self, run, resume):
         worker = runtime = capture = None
         failure = None
+        failed_step = None
         owned_logs = run["log_dir"] if resume else None
+        desktop_requested = not resume and os.environ.get("MARITIME_DESKTOP_VIEWS", "1") != "0"
+        gazebo_gui = False
+        software_rendering = False
         try:
+            prior_check = (run.get("telemetry") or {}).get("preflight")
+            if resume and prior_check and prior_check["stage"] == "checking":
+                raise PreflightError(prior_check["step"], "준비 점검 중 웹 서버가 종료되어 이륙을 취소했어요.")
             if not resume:
                 owned_logs = self._claim_run()
                 with self.guard:
                     run.update(phase="waiting", log_dir=owned_logs)
                     self._persist()
-                prepared = subprocess.run([self.launcher, "exec", "true"], capture_output=True, text=True, timeout=35)
+                prepared = subprocess.run([self.launcher, "exec", "sh", "-c", RENDERING_MODE_CHECK],
+                                          capture_output=True, text=True, timeout=35)
                 if prepared.returncode:
-                    raise ControlError((prepared.stderr or prepared.stdout).strip()[-550:] or "Docker 준비 실패")
+                    LOG.warning("Docker preparation for run %s: %s", run["id"], (prepared.stderr or prepared.stdout).strip()[-550:])
+                    raise PreflightError("docker_ready")
+                software_rendering = prepared.stdout.strip().splitlines()[-1:] == ["software"]
+                gazebo_gui = desktop_requested and os.environ.get("MARITIME_GAZEBO_GUI", "1") != "0"
+                with self.guard:
+                    run["telemetry"]["preflight"] = {
+                        **run["telemetry"]["preflight"], "desktop_required": gazebo_gui,
+                        "software_rendering": software_rendering,
+                    }
+            if self.stop_requested.is_set():
+                return
+            if self._marker() != owned_logs:
+                raise ControlError("시뮬레이터 실행이 바뀌었어요.")
+            capture = PatrolCapture(self.launcher, self.capture_directory, run["id"], owned_logs,
+                                    model=self.capture_weights)
+            if not resume:
+                if prior_check["capture_required"]:
+                    self._set_preflight("model_ready", passed=("docker_ready",))
+                    try:
+                        capture.warmup(self.stop_requested)
+                    except CapturePreparationError as error:
+                        raise PreflightError(error.step) from error
+                    if self.stop_requested.is_set():
+                        return
+                self._set_preflight("gazebo_ready", passed=("docker_ready",))
+                runtime_command = [self.launcher, "exec", "python3", "-B", str(ROOT / "sim_runtime.py"), owned_logs]
+                if software_rendering:
+                    runtime_command.append("--software-rendering")
                 with (Path(owned_logs) / "runtime.log").open("ab") as log:
                     runtime = subprocess.Popen(
-                        [self.launcher, "exec", "python3", "-B", str(ROOT / "sim_runtime.py"), owned_logs],
+                        runtime_command,
                         stdin=subprocess.DEVNULL, stdout=log, stderr=subprocess.STDOUT,
                     )
             if self.stop_requested.is_set():
                 return
             if self._marker() != owned_logs:
                 raise ControlError("시뮬레이터 실행이 바뀌었어요.")
-            args = [self.launcher, "exec", "python3", str(ROOT / "ros_agent.py"),
+            args = [self.launcher, "exec", "env", f"GZ_IP={GAZEBO_LOCAL_IP}", "python3", str(ROOT / "ros_agent.py"),
                     str(run["north"]), str(run["east"]), str(run["altitude"])]
             desktop_ready = None
             if resume:
                 args.append("--observe")
-            elif os.environ.get("MARITIME_DESKTOP_VIEWS", "1") != "0":
+                software_rendering = bool(prior_check and prior_check.get("software_rendering"))
+            elif gazebo_gui:
                 desktop_ready = Path(owned_logs) / "desktop.ready"
                 args.extend(["--desktop-ready", str(desktop_ready)])
-            capture = PatrolCapture(self.launcher, self.capture_directory, run["id"], owned_logs,
-                                    model=self.capture_weights)
+            if software_rendering:
+                args.append("--paced-camera")
+            if resume and (pinned := (run.get("telemetry") or {}).get("preflight", {}).get("weights_path")):
+                capture.weights = Path(pinned)
             with (Path(owned_logs) / "console.log").open("ab") as diagnostic:
                 worker = subprocess.Popen(
                     args, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=diagnostic
                 )
                 with self.guard:
                     self.worker = worker
-                self._listen(worker, capture, runtime, owned_logs, desktop_ready)
+                self._listen(worker, capture, runtime, owned_logs, desktop_ready,
+                             prepare=not resume, open_qgc=desktop_requested, lightweight_gui=software_rendering)
         except (ControlError, OSError, subprocess.SubprocessError) as exc:
             LOG.warning("Simulator run %s ended: %s", run["id"], exc)
             failure = str(exc)[:550]
+            if isinstance(exc, PreflightError):
+                failed_step = exc.step
+            elif (preflight := (run.get("telemetry") or {}).get("preflight")) and preflight["stage"] == "checking":
+                failed_step = preflight["step"]
+                if isinstance(exc, subprocess.TimeoutExpired):
+                    failure = CHECK_MESSAGES[failed_step]
         finally:
+            self.stop_requested.set()
+            capture_summary = None
             if capture is not None:
                 capture.close()
+                enabled = self.capture_enabled is None or self.capture_enabled()
+                capture_summary = capture.diagnostics(enabled=enabled, final=True)
             if owned_logs and self._marker() == owned_logs:
                 try:
                     subprocess.run([self.launcher, "stop"], capture_output=True, timeout=20, check=True)
@@ -235,6 +353,13 @@ class Simulator:
                 except subprocess.TimeoutExpired:
                     runtime.kill()
                     runtime.wait()
+            if owned_logs:
+                preview = Path(owned_logs) / FRAME_NAME
+                try:
+                    preview.unlink(missing_ok=True)
+                    preview.with_suffix(".tmp").unlink(missing_ok=True)
+                except OSError:
+                    LOG.warning("Could not remove the camera preview for run %s.", run["id"], exc_info=True)
             if worker is not None:
                 if worker.poll() is None:
                     worker.terminate()
@@ -245,6 +370,8 @@ class Simulator:
                         worker.wait()
                 worker.stdin.close()
                 worker.stdout.close()
+            if self.ground_control_thread is not None:
+                self.ground_control_thread.join(timeout=10)
             with self.guard:
                 self.worker = None
                 self.return_pending = False
@@ -253,12 +380,31 @@ class Simulator:
                 elif run["phase"] != "landed":
                     run.update(phase="stopped", message="시뮬레이션을 종료했어요.")
                 run["active"] = False
+                if capture_summary:
+                    run["telemetry"] = {**(run["telemetry"] or {}), "capture": capture_summary}
+                if (preflight := (run.get("telemetry") or {}).get("preflight")) and (
+                    failed_step or preflight["stage"] == "checking"
+                ):
+                    run["telemetry"] = {
+                        **run["telemetry"],
+                        "preflight": {**preflight, "stage": "failed" if failure else "cancelled",
+                                      "step": failed_step or preflight["step"]},
+                    }
                 self._persist()
 
-    def _listen(self, worker, capture, runtime, logs, desktop_ready):
+    def _listen(self, worker, capture, runtime, logs, desktop_ready, *, prepare, open_qgc, lightweight_gui):
         buffer = b""
-        show_desktop = desktop_ready is not None
+        launch_gazebo = desktop_ready is not None
+        deadline = time.monotonic() + WORLD_TIMEOUT
+        arming_deadline = None
+        last_failsafe = None
         while not self.stop_requested.is_set():
+            if prepare and desktop_ready is not None and desktop_ready.with_suffix(".error").exists():
+                raise PreflightError("desktop_ready")
+            if prepare and time.monotonic() >= deadline:
+                raise PreflightError(self.current["telemetry"]["preflight"]["step"])
+            if arming_deadline is not None and time.monotonic() >= arming_deadline:
+                raise PreflightError("px4_checks_ready", "PX4 시동 확인을 받지 못해 시작을 중단했어요.")
             if runtime is not None and runtime.poll() is not None:
                 raise ControlError("시뮬레이터가 종료됐어요. runtime.log와 구성 요소 로그를 확인해 주세요.")
             if not select.select([worker.stdout], [], [], 0.5)[0]:
@@ -279,30 +425,164 @@ class Simulator:
                     continue
                 if event.get("type") == "error":
                     raise ControlError(event["message"])
+                if event.get("type") == "world_ready" and prepare:
+                    self._set_preflight("px4_ready", passed=("gazebo_ready",))
+                    deadline = time.monotonic() + PREPARATION_TIMEOUT
+                if event.get("type") == "preflight_rejected":
+                    step = event.get("step")
+                    step = step if step in FLIGHT_CHECKS else "px4_checks_ready"
+                    if arming_deadline is None or time.monotonic() >= deadline:
+                        raise PreflightError(step, "이륙 승인 전에 PX4 준비 상태를 다시 확인하지 못했어요.")
+                    # The worker rejected authorization before sending ARM. Require a fresh check.
+                    self._set_preflight(step, recheck=True)
+                    prepare = True
+                    arming_deadline = None
+                    continue
                 if event.get("type") == "telemetry":
                     telemetry = event["data"]
+                    enabled = self.capture_enabled is None or self.capture_enabled()
+                    telemetry["capture"] = capture.diagnostics(telemetry, enabled)
                     self._apply(telemetry)
-                    if show_desktop and telemetry.get("position_valid") and not self.stop_requested.is_set():
-                        show_desktop = False
-                        threading.Thread(target=self._open_desktop, args=(logs, desktop_ready), daemon=True).start()
+                    phase = telemetry["phase"]
+                    if phase == "failsafe" and telemetry.get("message"):
+                        last_failsafe = telemetry["message"]
                     if not self.stop_requested.is_set():
-                        enabled = self.capture_enabled is None or self.capture_enabled()
+                        if launch_gazebo and telemetry.get("position_valid"):
+                            launch_gazebo = False
+                            threading.Thread(
+                                target=self._open_gazebo, args=(logs, self.stop_requested, desktop_ready),
+                                kwargs={"lightweight": lightweight_gui}, daemon=True,
+                            ).start()
+                        if open_qgc and (phase in {"cruise", "patrol"} or (
+                            not lightweight_gui and desktop_ready is not None and telemetry.get("position_valid")
+                        )):
+                            open_qgc = False
+                            self.ground_control_thread = threading.Thread(
+                                target=self._open_ground_control, args=(logs, self.stop_requested), daemon=True,
+                            )
+                            self.ground_control_thread.start()
+                    if prepare:
+                        if self.stop_requested.is_set():
+                            return
+                        prepare = not self._check_preflight(worker, capture, telemetry)
+                        if prepare:
+                            continue
+                        arming_deadline = time.monotonic() + ARMING_TIMEOUT
+                    if arming_deadline is not None:
+                        if telemetry.get("armed"):
+                            arming_deadline = None
+                        elif phase == "failed":
+                            raise PreflightError("px4_checks_ready", telemetry.get("message"))
+                    if phase in ("disarmed", "failed"):
+                        raise ControlError(telemetry.get("message") or last_failsafe
+                                           or "임무 도중 PX4 시동이 해제되어 실행을 종료했어요.")
+                    if not self.stop_requested.is_set():
                         capture.update(telemetry, enabled)
+
+    def _check_preflight(self, worker, capture, telemetry):
+        preflight = self.current["telemetry"]["preflight"]
+        flight_checks = FLIGHT_CHECKS if preflight["desktop_required"] else FLIGHT_CHECKS[:-1]
+        if telemetry.get("armed"):
+            raise PreflightError("px4_checks_ready", "준비 점검 중 기체의 시동이 감지되어 시작을 중단했어요.")
+        step = telemetry.get("startup_step")
+        if step != "ready":
+            if step in flight_checks:
+                self._set_preflight(step, passed=flight_checks[:flight_checks.index(step)])
+            return False
+        if preflight["capture_required"]:
+            try:
+                step = capture.preflight_step()
+            except CapturePreparationError as error:
+                self._set_preflight(error.step, passed=flight_checks)
+                raise PreflightError(error.step) from error
+            if step:
+                self._set_preflight(step, passed=flight_checks + CAPTURE_CHECKS[:CAPTURE_CHECKS.index(step)])
+                return False
+            flight_checks += CAPTURE_CHECKS
+        with self.guard:
+            if self.stop_requested.is_set():
+                return False
+            if self._marker() != self.current["log_dir"]:
+                raise PreflightError("authorization_saved", "현재 백엔드가 관리하는 시뮬레이터를 확인하지 못했어요.")
+            self._set_preflight("authorization_saved", passed=flight_checks + ("authorization_saved",),
+                                approved=True, weights=capture.weights)
+            if preflight["capture_required"]:
+                try:
+                    if step := capture.preflight_step():
+                        raise PreflightError(step)
+                except CapturePreparationError as error:
+                    raise PreflightError(error.step) from error
+            try:
+                worker.stdin.write(b'{"action":"authorize_takeoff"}\n')
+                worker.stdin.flush()
+            except (OSError, ValueError) as error:
+                raise PreflightError("authorization_saved", "이륙 승인 신호를 PX4에 보낼 수 없어요.") from error
+        return True
+
+    def _set_preflight(self, step, *, passed=(), approved=False, weights=None, recheck=False):
+        with self.guard:
+            if self.stop_requested.is_set():
+                return
+            previous = self.current["telemetry"]
+            telemetry = dict(previous)
+            milestones = dict(telemetry.get("milestones", {}))
+            timestamp = datetime.now(timezone.utc).isoformat()
+            for item in passed:
+                milestones.setdefault(item, timestamp)
+            telemetry["milestones"] = milestones
+            telemetry["preflight"] = {**telemetry["preflight"], "step": step}
+            if approved:
+                telemetry["preflight"].update(
+                    stage="approved", approved_at=timestamp, weights_path=str(weights) if weights else None,
+                )
+            if recheck:
+                telemetry["preflight"].update(stage="checking")
+                telemetry["preflight"].pop("approved_at", None)
+                telemetry["preflight"].pop("weights_path", None)
+                milestones.pop("authorization_saved", None)
+            if telemetry != previous:
+                self.current["telemetry"] = telemetry
+                try:
+                    self._persist(required=approved)
+                except PreflightError:
+                    self.current["telemetry"] = previous
+                    raise
 
     def _apply(self, data):
         with self.guard:
             if self.stop_requested.is_set():
                 return
             previous = self.current["phase"]
-            observed = set((self.current["telemetry"] or {}).get("observed_phases", ()))
+            telemetry = self.current["telemetry"] or {}
+            observed = set(telemetry.get("observed_phases", ()))
+            milestones = dict(telemetry.get("milestones", {}))
+            received = datetime.now(timezone.utc)
+            timestamp = received.isoformat()
+            if data.get("nav") is not None:
+                milestones.setdefault("px4_ready", timestamp)
+            if data.get("position_ready"):
+                milestones.setdefault("position_ready", timestamp)
             if data["phase"] in FLIGHT_STEPS:
                 observed.add(data["phase"])
+                milestones.setdefault(data["phase"], timestamp)
             if data["fixed_wing"] and not data["transitioning"]:
                 observed.add("transition")
+                milestones.setdefault("transition", timestamp)
             data["observed_phases"] = sorted(observed)
-            self.last_update = time.monotonic() if data.get("fresh") else 0.0
+            data["milestones"] = milestones
+            if "preflight" in telemetry:
+                data["preflight"] = telemetry["preflight"]
+            now = time.monotonic()
+            self.last_update = now if data.get("fresh") else 0.0
+            track_position = "preflight" not in telemetry or data.get("armed") or "takeoff" in observed
+            if track_position and self.last_update and data.get("position_valid") and now - self.last_track_sample >= TRACK_SAMPLE_SECONDS:
+                position = tuple(data.get(axis) for axis in ("north", "east", "altitude"))
+                if all(isinstance(value, (int, float)) and math.isfinite(value) for value in position):
+                    received_at = received.replace(tzinfo=None)
+                    self.track_pending.append((received_at, *position))
+                    self.last_track_sample = now
             if data.get("return_response"):
                 self.return_pending = False
             self.current.update(phase=data["phase"], telemetry=data, message=data.get("message"))
-            if previous != data["phase"] or time.monotonic() - self.last_persisted >= 4:
+            if previous != data["phase"] or milestones != telemetry.get("milestones") or now - self.last_persisted >= 4:
                 self._persist()

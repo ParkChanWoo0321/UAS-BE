@@ -13,9 +13,10 @@ import time
 import rclpy
 from px4_msgs.msg import FailsafeFlags, PositionSetpoint, PositionSetpointTriplet, VehicleCommand
 from px4_msgs.msg import VehicleCommandAck, VehicleLocalPosition, VehicleStatus
+from rclpy.parameter import Parameter
 from rclpy.qos import qos_profile_sensor_data
 
-from sim_runtime import WORLD
+from sim_runtime import CAMERA_TRIGGER_TOPIC, WORLD
 
 STATUS_TOPIC = "/fmu/out/vehicle_status"
 POSITION_TOPIC = "/fmu/out/vehicle_local_position"
@@ -32,7 +33,8 @@ STATUS_TIMEOUT = 25
 COMMAND_TIMEOUT = 25
 TAKEOFF_HEIGHT = 35
 DEFAULT_LOITER_RADIUS = 80
-ARM_STABILITY_SECONDS = 3
+ARM_SAMPLE_TIMEOUT = 2.5
+ARM_STABILITY_SECONDS = 5
 
 
 def emit(kind, **fields):
@@ -97,6 +99,7 @@ class Flight:
         self.home = (0.0, 0.0, 0.0) if args.observe else None
         self.destination = None
         self.ready_since = None
+        self.startup_step = None if args.observe else "px4_ready"
         self.armed_once = False
         self.stage = "observe" if args.observe else "waiting"
         self.sent_at = 0.0
@@ -188,27 +191,23 @@ class Flight:
         if self.rtl_requested or self.rtl_entered or self.stage == "observe" or self.failure:
             return
         if self.stage == "waiting":
-            desktop_ready = not self.args.desktop_ready or self.args.desktop_ready.is_file()
-            ready = (desktop_ready and status and position and not armed and status.pre_flight_checks_pass and not status.failsafe
-                     and position.xy_global and position.z_global and self._isolated())
-            if not ready:
+            blocking = self._startup_blocker()
+            if blocking:
                 self.ready_since = None
             elif self.ready_since is None:
                 self.ready_since = now
-            elif now - self.ready_since >= ARM_STABILITY_SECONDS:
-                self.home = (position.x, position.y, position.z)
-                lat, lon = global_target(position, self.args.north, self.args.east)
-                home_amsl = position.ref_alt - position.z
-                self.destination = (lat, lon, home_amsl + self.args.altitude)
-                self._send(ARM, status, param1=1.0)
-                self.stage, self.sent_at = "arming", now
+            stable = self.ready_since is not None and now - self.ready_since >= ARM_STABILITY_SECONDS
+            self.startup_step = blocking or ("ready" if stable else "px4_checks_ready")
             return
         if self.stage == "arming" and now - self.sent_at > COMMAND_TIMEOUT:
-            self.failure = "PX4 시동 응답을 받지 못했어요."
+            self.failure = ("시동 후 위치와 자세 신호가 안정되지 않아 이륙을 중단했어요." if armed
+                            else "PX4 시동 응답을 받지 못했어요.")
             return
         if not (status and position and armed and not status.failsafe and self._isolated()):
             return
         if self.stage == "arming":
+            if not self._sensor_health():
+                return
             lat, lon, _ = self.destination
             self._send(TAKEOFF, status, param5=lat, param6=lon,
                        param7=position.ref_alt - self.home[2] + TAKEOFF_HEIGHT)
@@ -221,6 +220,58 @@ class Flight:
                 self.stage, self.sent_at = "orbit", now
             elif status.nav_state != VehicleStatus.NAVIGATION_STATE_AUTO_VTOL_TAKEOFF and now - self.sent_at > COMMAND_TIMEOUT:
                 self.failure = "PX4가 VTOL 이륙 또는 고정익 전환을 완료하지 못했어요."
+
+    @staticmethod
+    def _global_position(position):
+        return bool(position and position.xy_global and position.z_global
+                    and all(math.isfinite(value) for value in (position.ref_lat, position.ref_lon, position.ref_alt))
+                    and abs(position.ref_lat) <= 90 and abs(position.ref_lon) <= 180)
+
+    def _sensor_health(self):
+        flags = self._read("flags", ARM_SAMPLE_TIMEOUT)
+        position = self._valid_position(self._read("position", ARM_SAMPLE_TIMEOUT))
+        return self._global_position(position) and flags is not None and not (
+            flags.local_position_invalid or flags.global_position_invalid or flags.local_altitude_invalid
+            or flags.attitude_invalid or flags.angular_velocity_invalid
+        )
+
+    def _startup_blocker(self):
+        status = self._read("status", ARM_SAMPLE_TIMEOUT)
+        if not status or not self._isolated() or self.node.get_clock().now().nanoseconds == 0:
+            return "px4_ready"
+        position = self._valid_position(self._read("position", ARM_SAMPLE_TIMEOUT))
+        if not self._global_position(position):
+            return "position_ready"
+        if (status.arming_state == VehicleStatus.ARMING_STATE_ARMED or not status.pre_flight_checks_pass
+                or status.failsafe or status.failsafe_and_user_took_over or not self._sensor_health()):
+            return "px4_checks_ready"
+        if self.args.desktop_ready and not self.args.desktop_ready.is_file():
+            return "desktop_ready"
+        return None
+
+    def authorize_takeoff(self):
+        if self.stage != "waiting":
+            return
+        now = time.monotonic()
+        blocker = self._startup_blocker()
+        if blocker or self.ready_since is None or now - self.ready_since < ARM_STABILITY_SECONDS:
+            self.ready_since = None
+            self.startup_step = blocker or "px4_checks_ready"
+            emit("preflight_rejected", step=self.startup_step)
+            return
+        status = self._read("status", POSITION_TIMEOUT)
+        position = self._read("position", POSITION_TIMEOUT)
+        if status is None or position is None:
+            self.ready_since = None
+            self.startup_step = "px4_ready" if status is None else "position_ready"
+            emit("preflight_rejected", step=self.startup_step)
+            return
+        self.home = (position.x, position.y, position.z)
+        lat, lon = global_target(position, self.args.north, self.args.east)
+        self.destination = (lat, lon, position.ref_alt - position.z + self.args.altitude)
+        self._send(ARM, status, param1=1.0)
+        self.stage, self.sent_at = "arming", now
+        self.startup_step = None
 
     def _patrol_radius(self, status):
         # The navigator only publishes this command setpoint when it changes.
@@ -314,6 +365,8 @@ class Flight:
             "offboard": bool(status and status.nav_state == NAV_OFFBOARD),
             "fixed_wing": fixed, "transitioning": transitioning,
             "position_valid": position is not None,
+            "position_ready": self._global_position(position),
+            "startup_step": self.startup_step,
             "north": round(position.x, 2) if position else None,
             "east": round(position.y, 2) if position else None,
             "altitude": round(altitude, 2) if altitude is not None else None,
@@ -327,17 +380,43 @@ class Flight:
         return event
 
 
+class CameraPacer:
+    def __init__(self, node):
+        from gz.msgs10.boolean_pb2 import Boolean
+        from gz.transport13 import Node
+
+        self.node = node
+        self.transport = Node()
+        self.publisher = self.transport.advertise(CAMERA_TRIGGER_TOPIC, Boolean)
+        self.trigger = Boolean(data=True)
+        self.phase = "waiting"
+        self.last_frame_ns = None
+        # Use the same Gazebo clock as flight control so patrol footage keeps its normal frame rate.
+        self.timer = node.create_timer(0.125, self._publish)
+
+    def _publish(self):
+        now_ns = self.node.get_clock().now().nanoseconds
+        if self.phase != "patrol" and self.last_frame_ns is not None:
+            if 0 <= now_ns - self.last_frame_ns < 1_000_000_000:
+                return
+        self.publisher.publish(self.trigger)
+        self.last_frame_ns = now_ns
+
+
 def main():
     parser = argparse.ArgumentParser()
     for field in ("north", "east", "altitude"):
         parser.add_argument(field, type=float)
     parser.add_argument("--observe", action="store_true")
     parser.add_argument("--desktop-ready", type=Path)
+    parser.add_argument("--paced-camera", action="store_true")
     args = parser.parse_args()
     start_world()
+    emit("world_ready")
     rclpy.init()
-    node = rclpy.create_node("maritime_web_console")
+    node = rclpy.create_node("maritime_web_console", parameter_overrides=[Parameter("use_sim_time", value=True)])
     flight = Flight(node, args)
+    camera = CameraPacer(node) if args.paced_camera else None
     gimbal = None
     if not args.observe:
         from patrol_gimbal import PatrolGimbal
@@ -356,12 +435,17 @@ def main():
                     line, pending = pending.split(b"\n", 1)
                     if line == b'{"action":"return"}':
                         flight.request_return()
+                    elif line == b'{"action":"authorize_takeoff"}':
+                        flight.authorize_takeoff()
             now = time.monotonic()
             if gimbal and now >= next_aim:
                 gimbal.update()
                 next_aim = now + 0.16
             if now >= next_sample:
-                emit("telemetry", data=flight.sample())
+                telemetry = flight.sample()
+                if camera is not None:
+                    camera.phase = telemetry["phase"]
+                emit("telemetry", data=telemetry)
                 next_sample = now + 0.5
     finally:
         node.destroy_node()
