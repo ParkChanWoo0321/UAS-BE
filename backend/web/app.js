@@ -1,14 +1,21 @@
-import { drawFlightPlot } from "./chart.js?v=alt-workflow";
-import { createMapControls } from "./map-controls.js?v=alt-workflow";
-import { createMissionControls } from "./missions.js?v=alt-capture-checks";
-import { renderCaptureStatus } from "./capture-status.js";
+import { drawFlightPlot } from "./chart.js?v=alt-clear-map";
+import { createMapControls } from "./map-controls.js?v=alt-workflow-polish";
+import { createMissionControls } from "./missions.js?v=alt-productivity";
+import { renderCaptureStatus } from "./capture-status.js?v=alt-desktop-review";
 import { phases, goodPhases, badPhases } from "./run-status.js?v=alt-run-records";
-import { createFlightCamera } from "./live-camera.js?v=alt-camera-viewer";
+import { createFlightCamera } from "./live-camera.js?v=alt-workflow-polish";
 
 const byId = (id) => document.getElementById(id);
 const form = byId("mission-form");
 const inputs = ["north", "east", "altitude"].map(byId);
 const canvas = byId("track");
+const mapPanels = {
+  summary: document.querySelector(".flight-map .run-overview"),
+  progress: byId("flight-progress"),
+  preview: byId("flight-camera-preview"),
+  controls: document.querySelector(".flight-map .map-control-dock"),
+  legend: document.querySelector(".flight-map .legend"),
+};
 const allowMotion = window.matchMedia("(prefers-reduced-motion: no-preference)");
 const positionTransitionMs = 220;
 const coordinateLimit = 3.402823466e38;
@@ -31,16 +38,30 @@ let lastPositionAt = null;
 let markerPosition = null;
 let positionStale = false;
 let positionFrame = 0;
+let mapLayout;
 let busy = false;
 let revision = 0;
 let networkError = false;
 let actionError = "";
+let liveCaptureCount = 0;
+
+function targetInput() {
+  const [north, east, altitude] = inputs.map(input => input.valueAsNumber);
+  const area = state?.target_area;
+  const outside = (value, axis) => Boolean(area && (value < area[axis + "_min"] || value > area[axis + "_max"]));
+  const missing = !Number.isFinite(north) || !Number.isFinite(east);
+  const invalid = [!Number.isFinite(north) || outside(north, "north"),
+    !Number.isFinite(east) || outside(east, "east"), !Number.isFinite(altitude) || altitude <= 0.1 || altitude > coordinateLimit];
+  const issue = missing ? "북쪽과 동쪽 좌표를 모두 입력해 주세요."
+    : invalid[0] || invalid[1] ? "목표점을 지도에 표시된 임무 설정 범위 안에 지정해 주세요."
+    : altitude > coordinateLimit ? "목표 고도가 너무 높습니다. 더 작은 값을 입력해 주세요."
+    : invalid[2] ? "고도는 0.1 m보다 큰 값으로 입력해 주세요." : "";
+  return { target: { north, east, altitude }, invalid, issue, ready: Boolean(area && !issue) };
+}
 
 function readTarget() {
-  const target = Object.fromEntries(inputs.map((input) => [input.name, input.valueAsNumber]));
-  if (Object.values(target).some((value) => !Number.isFinite(value)) || target.altitude <= 0.1) {
-    throw new Error("좌표는 숫자로, 고도는 0.1 m보다 큰 값으로 입력해 주세요.");
-  }
+  const { target, issue, ready } = targetInput();
+  if (!ready) throw new Error(issue || "임무 설정 범위를 확인하는 중입니다.");
   return target;
 }
 
@@ -64,11 +85,12 @@ const mapControls = createMapControls(canvas, {
     inputs[0].value = north;
     inputs[1].value = east;
     draw();
+    missionControls.storeDraft();
     return [east, north];
   },
   allowMotion,
 });
-byId("area-key").addEventListener("click", () => mapControls.showArea());
+byId("map-area").addEventListener("click", () => mapControls.showArea());
 
 function meters(value) {
   return Number.isFinite(value) ? `${format.format(value)} m` : "—";
@@ -76,11 +98,15 @@ function meters(value) {
 
 function badge(element, text, tone) {
   if (element.dataset.value === text && element.dataset.tone === tone) return;
+  const changed = element.dataset.value && element.dataset.value !== text;
   element.dataset.value = text;
   element.dataset.tone = tone;
   element.classList.toggle("good", tone === "good");
   element.classList.toggle("bad", tone === "bad");
   element.replaceChildren(document.createElement("span"), document.createTextNode(text));
+  if (changed && allowMotion.matches && document.body.dataset.view === "mission") {
+    element.animate([{ opacity: .7 }, { opacity: 1 }], { duration: 180, easing: "ease-out" });
+  }
 }
 
 function setConnection(element, text, tone) {
@@ -105,7 +131,7 @@ function renderConnections(run) {
   else if (run?.active && run.connected) setConnection(px4Connection, "연결됨", "good");
   else if (run?.active) setConnection(px4Connection, "응답 대기", "warning");
   else if (state.external_run) setConnection(px4Connection, "확인 불가", "warning");
-  else setConnection(px4Connection, "연결 대기", "idle");
+  else setConnection(px4Connection, "임무 시작 시 연결", "idle");
 }
 
 function currentPosition(telemetry) {
@@ -149,13 +175,35 @@ function renderRecent() {
   if (recent) link.href = "#run/" + recent.id;
 }
 
+function renderLiveCapture(run, runChanged) {
+  const panel = byId("live-capture-status");
+  const link = byId("live-capture-link");
+  panel.hidden = !run?.active;
+  const diagnostics = run?.active ? run.telemetry?.capture : null;
+  if (run?.active) renderCaptureStatus(panel, diagnostics, { enabled: state?.capture_enabled });
+  const count = Math.max(diagnostics?.photos ?? 0, diagnostics?.videos ?? 0);
+  link.hidden = !count;
+  if (count) {
+    link.href = "#captures?" + new URLSearchParams({ run_id: run.id });
+    if (!runChanged && count > liveCaptureCount && allowMotion.matches && document.body.dataset.view === "mission") {
+      link.animate([{ backgroundColor: "#427e9bba" }, { backgroundColor: "transparent" }], {
+        duration: 380, easing: "ease-out",
+      });
+    }
+  }
+  liveCaptureCount = count;
+}
+
 function renderStartup(run) {
-  const checklist = byId("startup-steps");
+  const checklist = byId("startup-details");
   const preflight = run?.telemetry?.preflight;
   const failed = preflight?.stage === "failed";
   const preparing = Boolean(run?.active && (preflight?.stage === "checking" || ["launching", "waiting", "arming"].includes(run.phase)));
   checklist.hidden = !preparing && !failed;
-  if (checklist.hidden) return { failed: false, current: "" };
+  if (checklist.hidden) {
+    checklist.open = false;
+    return { failed: false, current: "", done: 0, total: 0 };
+  }
   const milestones = run.telemetry?.milestones || {};
   for (const step of startupSteps) {
     step.hidden = (Object.hasOwn(step.dataset, "preflight") && !preflight)
@@ -174,7 +222,8 @@ function renderStartup(run) {
     if (state === "current") step.setAttribute("aria-current", "step");
     else step.removeAttribute("aria-current");
   }
-  return { failed, current: current?.textContent || "" };
+  return { failed, current: current?.textContent || "", done: activeSteps.filter(step => step.dataset.state === "done").length,
+    total: activeSteps.length };
 }
 
 function renderSteps(run) {
@@ -205,17 +254,18 @@ function render({ received = false } = {}) {
   const run = state?.run;
   const active = Boolean(run?.active);
   const phase = run?.phase;
+  const landed = active && phase === "landed";
   const telemetry = active && run.connected && !networkError && phase !== "signal_lost" ? run.telemetry : null;
   const runId = run?.id ?? null;
+  const runChanged = runId !== trackedId;
   flightCamera.setRun(active ? runId : null);
-  if (runId !== trackedId) {
+  if (runChanged) {
     trackedId = runId;
     track.length = 0;
     lastPosition = markerPosition = null;
     lastPositionAt = null;
     positionStale = false;
     observed.clear();
-    if (active) inputs.forEach((input) => { input.value = run[input.name]; });
   }
   const point = currentPosition(telemetry);
   const restored = positionStale && point;
@@ -241,7 +291,7 @@ function render({ received = false } = {}) {
   const pendingReturn = active && !returning && phase !== "landed"
     && Boolean(run?.return_pending || telemetry?.rtl_requested);
   const startup = renderStartup(run);
-  const label = startup.failed ? "준비 점검 실패" : startup.current ? startup.current + " 중"
+  const label = startup.failed ? "준비 점검 실패" : startup.current ? "준비 점검 중"
     : active || badPhases.has(phase) ? phases[phase] || phase : "비행 대기";
   badge(byId("phase"), label, goodPhases.has(phase) && !returning && active ? "good" : badPhases.has(phase) ? "bad" : "");
   const intro = byId("operation-intro");
@@ -251,9 +301,17 @@ function render({ received = false } = {}) {
   if (point) introText = returning ? "지도에 출발점까지 직선을 표시합니다." : "기체 위치와 비행 단계를 갱신하고 있습니다.";
   if (positionStale) introText = "위치 갱신이 멈춰 마지막 확인 위치를 표시합니다.";
   else if (networkError || phase === "signal_lost") introText = "연결이 복구되면 비행 정보를 다시 표시합니다.";
-  else if (startup.current) introText = "필수 준비 점검이 끝나면 이륙을 승인합니다.";
+  else if (startup.current) introText = startup.done + "/" + startup.total + " 완료 · " + startup.current + " 중";
   if (startup.failed) introText = run.message || "준비 점검에 실패해 이륙을 승인하지 않았어요.";
+  else if (landed) introText = "착륙했습니다. 임무 결과에서 비행 경로와 촬영 기록을 확인할 수 있습니다.";
   if (intro.textContent !== introText) intro.textContent = introText;
+  const startupMeter = byId("startup-meter");
+  startupMeter.hidden = !startup.total;
+  if (startup.total) {
+    if (startupMeter.max !== startup.total) startupMeter.max = startup.total;
+    if (startupMeter.value !== startup.done) startupMeter.value = startup.done;
+    startupMeter.classList.toggle("failed", startup.failed);
+  }
   byId("planned-summary").hidden = active;
   byId("map-help").hidden = active;
   form.hidden = active;
@@ -271,18 +329,29 @@ function render({ received = false } = {}) {
   renderSteps(run);
 
   inputs.forEach((input) => { input.disabled = active || busy; });
-  mapControls.update({ active, position: markerPosition, canSelect: !active && !busy, targetArea: state?.target_area });
+  mapControls.update({
+    active, position: markerPosition, canSelect: !active && !busy,
+    targetArea: state?.target_area, resetView: active && runChanged,
+  });
   missionControls.lockInputs(active || busy);
   missionControls.setTestMission(state?.capture_test_mission);
-  renderCaptureStatus(byId("live-capture-status"), active ? run.telemetry?.capture : null,
-    { enabled: state?.capture_enabled });
+  renderLiveCapture(run, runChanged);
+  const captureState = byId("mission-capture-state");
+  const captureLabel = typeof state?.capture_enabled === "boolean" ? (state.capture_enabled ? "켜짐" : "꺼짐") : "확인 중";
+  if (captureState.textContent !== captureLabel) captureState.textContent = captureLabel;
   byId("return").hidden = !active || !run?.can_return || returning || pendingReturn;
   byId("return").disabled = !run?.can_return || busy || networkError;
   const returnStatus = byId("return-status");
   returnStatus.hidden = !returning && !pendingReturn;
   returnStatus.textContent = returning ? "출발점으로 돌아가는 중입니다." : "PX4에서 귀환 요청을 확인하는 중입니다.";
-  byId("stop").hidden = !active;
-  byId("stop").disabled = !active || busy || networkError || run.phase === "stopping";
+  const stop = byId("stop");
+  stop.hidden = !active;
+  stop.disabled = !active || busy || networkError || phase === "stopping";
+  stop.classList.toggle("danger", !landed);
+  stop.textContent = landed ? "시뮬레이션 닫기" : "시뮬레이션 종료";
+  const landedResult = byId("landed-result");
+  landedResult.hidden = !landed;
+  if (landed) landedResult.href = "#run/" + runId;
 
   const message = actionError || (networkError ? "서버 연결이 끊겨 다시 연결하는 중입니다." : "")
     || (!startup.failed && run?.message)
@@ -310,23 +379,42 @@ function render({ received = false } = {}) {
   draw();
 }
 
-function validateTarget(north, east, area, active) {
-  const invalid = [
-    !Number.isFinite(north) || Boolean(area && (north < area.north_min || north > area.north_max)),
-    !Number.isFinite(east) || Boolean(area && (east < area.east_min || east > area.east_max)),
-    !Number.isFinite(inputs[2].valueAsNumber) || inputs[2].valueAsNumber <= 0.1,
-  ];
+function validateTarget(active) {
+  const { invalid, issue, ready } = targetInput();
   const feedback = byId("mission-target-feedback");
-  const issue = invalid[0] || invalid[1] ? "목표점을 지도에 표시된 임무 설정 범위 안에 지정해 주세요."
-    : invalid[2] ? "고도는 0.1 m보다 큰 값으로 입력해 주세요." : "";
   if (feedback.textContent !== issue) feedback.textContent = issue;
   feedback.hidden = !issue || active;
   inputs.forEach((input, index) => {
     if (!active && invalid[index]) input.setAttribute("aria-invalid", "true");
     else input.removeAttribute("aria-invalid");
   });
-  byId("start").disabled = Boolean(issue) || !area || !state?.database || !state?.launcher
+  missionControls.setTargetValid(ready && Boolean(state?.database) && !networkError);
+  byId("start").disabled = !ready || !state?.database || !state?.launcher
     || state.external_run || active || busy || networkError;
+}
+
+function measureMapLayout() {
+  const canvasRect = canvas.getBoundingClientRect();
+  if (!canvasRect.width || !canvasRect.height) return undefined;
+
+  const panels = {};
+  for (const [name, panel] of Object.entries(mapPanels)) {
+    if (panel.hidden) continue;
+    const rect = panel.getBoundingClientRect();
+    if (rect.width && rect.height) {
+      panels[name] = { x: rect.left - canvasRect.left, y: rect.top - canvasRect.top, width: rect.width, height: rect.height };
+    }
+  }
+  const { summary, progress, preview, controls, legend } = panels;
+  const edge = 30;
+  const frame = {
+    left: summary ? summary.x + summary.width + edge : edge,
+    right: (preview?.x ?? canvasRect.width) - edge,
+    top: (progress ? progress.y + progress.height : 0) + edge,
+    bottom: Math.min(controls?.y ?? canvasRect.height, legend?.y ?? canvasRect.height) - edge,
+  };
+  const hasSideRoom = frame.right - frame.left >= 180 && frame.bottom - frame.top >= 100;
+  return { frame: hasSideRoom ? frame : undefined, panels: Object.values(panels) };
 }
 
 function draw({ updateControls = true } = {}) {
@@ -341,8 +429,10 @@ function draw({ updateControls = true } = {}) {
   const returning = run?.phase === "returning" && markerPosition !== null && !positionStale;
   const route = run?.active || (north === run?.north && east === run?.east) ? track : [];
   if (updateControls) {
-    validateTarget(north, east, area, Boolean(run?.active));
+    mapLayout = measureMapLayout();
+    validateTarget(Boolean(run?.active));
     byId("area-key").hidden = !area;
+    byId("map-area").hidden = !area;
     const distance = target ? Math.hypot(...target) : NaN;
     byId("planned-distance").textContent = distance >= 1000 ? (distance / 1000).toFixed(2) + " km" : meters(distance);
     byId("track-key").hidden = route.length < 2;
@@ -351,7 +441,7 @@ function draw({ updateControls = true } = {}) {
   }
   const plot = drawFlightPlot(canvas, target, route, {
     current: markerPosition, returning, stale: positionStale, camera: mapControls.camera(markerPosition),
-    area,
+    area, imageryStatus: byId("map-imagery-status"), layout: mapLayout,
   });
   mapControls.setProjection(plot);
 }
@@ -399,8 +489,9 @@ form.addEventListener("submit", async (event) => {
   event.preventDefault();
   if (byId("start").disabled) return;
   try {
-    if (await post("/api/runs", readTarget()) && document.body.dataset.view === "mission") {
-      byId("mission-title").focus({ preventScroll: true });
+    if (await post("/api/runs", readTarget())) {
+      missionControls.clearDraft();
+      if (document.body.dataset.view === "mission") byId("mission-title").focus({ preventScroll: true });
     }
   } catch (error) {
     actionError = error.message;
@@ -408,11 +499,33 @@ form.addEventListener("submit", async (event) => {
   }
 });
 form.addEventListener("input", () => draw());
+export function loadTargetFromRun(run) {
+  if (state?.run?.active || state?.external_run || busy) {
+    return "현재 시뮬레이션을 닫은 뒤 설정을 불러올 수 있습니다.";
+  }
+  if (!["north", "east", "altitude"].every(key => Number.isFinite(run?.[key]))) {
+    return "이 실행에 저장된 좌표나 고도를 읽을 수 없습니다.";
+  }
+  if (networkError || !state?.target_area || !missionControls.loadRunTarget(run)) {
+    return "임무 설정이 준비되지 않았습니다. 잠시 뒤 다시 시도해 주세요.";
+  }
+  actionError = "";
+  mapControls.resetView();
+  location.hash = "mission";
+  return "";
+}
+
 byId("return").addEventListener("click", () => { if (state?.run) post(`/api/runs/${state.run.id}/return`); });
 byId("stop").addEventListener("click", () => {
   const run = state?.run;
   if (!run?.active) return;
   stopRunId = run.id;
+  const landed = run.phase === "landed";
+  byId("stop-title").textContent = landed ? "시뮬레이션을 닫을까요?" : "시뮬레이션을 종료할까요?";
+  byId("stop-description").textContent = landed ? "착륙한 임무의 비행 경로와 촬영 기록은 실행 이력에서 볼 수 있습니다." : "진행 중인 비행이 종료됩니다.";
+  const confirm = byId("stop-confirm");
+  confirm.textContent = landed ? "시뮬레이션 닫기" : "시뮬레이션 종료";
+  confirm.classList.toggle("danger", !landed);
   stopDialog.returnValue = "";
   stopDialog.showModal();
 });
@@ -424,6 +537,7 @@ stopDialog.addEventListener("close", () => {
 });
 const plotSize = new ResizeObserver(() => draw());
 plotSize.observe(canvas);
+for (const panel of [mapPanels.summary, mapPanels.progress, mapPanels.preview]) plotSize.observe(panel);
 
 async function poll() {
   await refresh();

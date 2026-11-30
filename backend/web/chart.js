@@ -1,4 +1,4 @@
-import { boundMapCenter, drawGeographicMap } from "./geographic-map.js?v=alt-geographic";
+import { boundMapCenter, drawGeographicMap } from "./geographic-map.js?v=alt-desktop-review";
 const ui = '"Noto Sans KR", "Noto Sans CJK KR", "Malgun Gothic", sans-serif';
 const clamp = (value, low, high) => Math.max(low, Math.min(high, value));
 
@@ -6,7 +6,7 @@ function screenAxes([east, north]) {
   return [east, -north];
 }
 
-function projection(width, height, target, track, camera) {
+function projection(width, height, target, track, camera, frame) {
   let left = 0, right = 0, top = 0, bottom = 0;
   for (const point of (target ? [target, ...track] : track)) {
     const [x, y] = screenAxes(point);
@@ -18,13 +18,15 @@ function projection(width, height, target, track, camera) {
   const edge = width < 450 ? 22 : 36;
   const topMargin = Math.min(145, height / 3);
   const bottomMargin = Math.min(68, height / 5);
+  const view = frame ?? { left: edge, right: width - edge, top: topMargin, bottom: height - bottomMargin };
   const fitScale = Math.min(
     width * .58 / 1218,
-    (width - edge * 2) / Math.max(1, right - left),
-    (height - topMargin - bottomMargin) / Math.max(1, bottom - top),
+    (view.right - view.left) / Math.max(1, right - left),
+    (view.bottom - view.top) / Math.max(1, bottom - top),
   );
-  const fitX = clamp(width * .182, edge - left * fitScale, width - edge - right * fitScale);
-  const fitY = clamp(height * .76, topMargin - top * fitScale, height - bottomMargin - bottom * fitScale);
+  const fitX = frame ? (view.left + view.right - (left + right) * fitScale) / 2
+    : clamp(width * .182, view.left - left * fitScale, view.right - right * fitScale);
+  const fitY = clamp(height * .76, view.top - top * fitScale, view.bottom - bottom * fitScale);
   const center = [width / 2, height / 2];
   const scale = camera?.scale ?? fitScale;
   let originX = fitX;
@@ -149,7 +151,7 @@ function tag(ctx, width, height, occupied, point, name) {
   ctx.fillText(name, box.x + 9, box.y + 16);
 }
 
-export function drawFlightPlot(canvas, target, track, { current, returning, stale, camera, segments, capture, area } = {}) {
+export function drawFlightPlot(canvas, target, track, { current, returning, stale, camera, segments, capture, area, imageryStatus, layout } = {}) {
   const width = canvas.clientWidth, height = canvas.clientHeight;
   if (width < 100 || height < 80) return;
   const ratio = window.devicePixelRatio || 1;
@@ -162,17 +164,18 @@ export function drawFlightPlot(canvas, target, track, { current, returning, stal
   ctx.setTransform(ratio, 0, 0, ratio, 0, 0);
   ctx.clearRect(0, 0, width, height);
   const points = capture ? [...track, capture] : track;
-  const plot = projection(width, height, target, points, camera);
+  const plot = projection(width, height, target, points, camera, layout?.frame);
   const { map } = plot;
   drawGeographicMap(ctx, canvas, plot, () => drawFlightPlot(canvas, target, track, {
-    current, returning, stale, camera, segments, capture, area,
-  }));
+    current, returning, stale, camera, segments, capture, area, imageryStatus, layout,
+  }), imageryStatus);
   const home = map([0, 0]), goal = target ? map(target) : null;
   const position = current ? map(current) : null;
   const visible = point => point && point[0] >= 0 && point[0] <= width && point[1] >= 0 && point[1] <= height;
   const photoPoint = capture ? map(capture) : null;
   const occupied = [home, goal, position, photoPoint].filter(visible)
     .map(([x, y]) => ({ x: x - 15, y: y - 15, width: 30, height: 30 }));
+  if (layout?.panels) occupied.push(...layout.panels);
   const path = track.map(map);
 
   grid(ctx, width, height, plot);

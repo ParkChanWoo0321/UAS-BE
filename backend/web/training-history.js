@@ -1,4 +1,4 @@
-import { closeCompare, openCompare } from "./model-compare.js?v=alt-capture-checks";
+import { closeCompare, openCompare } from "./model-compare.js?v=alt-report-layout";
 
 const byId = id => document.getElementById(id);
 const section = byId("training-history");
@@ -16,10 +16,15 @@ let page = 0;
 let pages = 0;
 let revision = 0;
 
+function formatDate(startedAt) {
+  const timestamp = new Date(String(startedAt || "").replace(" ", "T") + "Z");
+  return Number.isFinite(timestamp.getTime()) ? date.format(timestamp) : "";
+}
+
 function renderRow(job) {
   const row = document.createElement("tr");
-  const timestamp = new Date(String(job.created_at || "").replace(" ", "T") + "Z");
-  row.insertCell().textContent = Number.isFinite(timestamp.getTime()) ? date.format(timestamp) : "—";
+  const trainingDate = formatDate(job.created_at);
+  row.insertCell().textContent = trainingDate || "—";
   const badge = document.createElement("span");
   const [name, tone] = states[job.status] || [job.status, ""];
   badge.className = "status-pill " + tone;
@@ -46,13 +51,14 @@ function renderRow(job) {
     button.type = "button";
     button.textContent = "모델 비교";
     button.setAttribute("aria-controls", "model-compare");
-    button.addEventListener("click", () => openCompare(job, button));
+    button.dataset.compareJob = job.id;
+    button.addEventListener("click", () => openCompare(job, button, trainingDate));
     actions.append(button);
   }
   return row;
 }
 
-async function load() {
+async function load(compareJob = null) {
   const version = ++revision;
   status.classList.remove("error");
   status.textContent = "학습 이력을 불러오는 중입니다.";
@@ -74,6 +80,16 @@ async function load() {
     byId("training-history-page").textContent = (page + 1) + " / " + pages;
     prior.disabled = page === 0;
     next.disabled = page + 1 >= pages;
+    if (compareJob) {
+      const job = result.items.find(item => item.id === compareJob && item.status === "completed");
+      if (job) {
+        const button = [...byId("training-history-rows").querySelectorAll("[data-compare-job]")]
+          .find(entry => entry.dataset.compareJob === job.id);
+        openCompare(job, button, formatDate(job.created_at));
+      } else {
+        status.textContent = "이 학습의 비교 결과를 열 수 없습니다. 목록에서 비교할 학습을 선택하세요.";
+      }
+    }
   } catch (error) {
     if (version !== revision || section.hidden) return;
     status.textContent = error.message;
@@ -86,7 +102,8 @@ async function load() {
 export function openTrainingHistory() {
   page = 0;
   closeCompare();
-  load();
+  const compareJob = new URLSearchParams(location.hash.split("?", 2)[1]).get("compare");
+  load(compareJob);
 }
 
 prior.addEventListener("click", () => { if (page) { page--; load(); } });

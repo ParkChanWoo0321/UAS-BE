@@ -8,12 +8,12 @@
   <title>ALT · Maritime Surveillance UAS</title>
   <link rel="preload" href="/static/alt/patrol-wooded-island.webp?v=coast-wider" as="image" type="image/webp">
   <link rel="preload" href="/static/alt/patrol-city-port.webp" as="image" type="image/webp">
-  <link rel="stylesheet" href="/static/style.css?v=alt-camera-viewer">
-  <link rel="stylesheet" href="/static/training.css?v=alt-capture-checks">
-  <link rel="stylesheet" href="/static/captures.css?v=alt-capture-checks">
-  <link rel="stylesheet" href="/static/records.css?v=alt-capture-checks">
+  <link rel="stylesheet" href="/static/style.css?v=alt-productivity">
+  <link rel="stylesheet" href="/static/training.css?v=alt-productivity">
+  <link rel="stylesheet" href="/static/captures.css?v=alt-workflow-polish">
+  <link rel="stylesheet" href="/static/records.css?v=alt-productivity">
   <link rel="icon" href="/static/alt/emblem.png" type="image/png">
-  <script src="/static/console.js?v=alt-camera-viewer" type="module"></script>
+  <script src="/static/console.js?v=alt-productivity" type="module"></script>
 </head>
 <body>
   <div class="workspace-scene" aria-hidden="true">
@@ -49,6 +49,11 @@
 
   <main id="workspace" tabindex="-1">
     <p id="message" class="message operation-notice" role="status" hidden></p>
+    <nav id="mission-navigation" class="mission-navigation" aria-label="임무 관제 하위 메뉴" hidden>
+      <a href="#mission">비행 지도</a>
+      <a href="#saved-missions">저장된 임무</a>
+      <a href="#history">실행 이력</a>
+    </nav>
     <section id="home" class="home-workspace" aria-labelledby="home-title">
       <div class="home-scene" role="img" aria-label="ALT 기체가 어선을 촬영하는 예시 장면">
         <div class="patrol-photo home-scene-photo">
@@ -74,9 +79,12 @@
           <div class="run-overview">
             <div class="run-heading"><h1 id="mission-title" tabindex="-1">임무 관제</h1><span id="phase" class="status-pill" role="status"><span></span>비행 대기</span></div>
             <p id="planned-summary" class="note">출발점에서 목표점까지 <strong id="planned-distance">1.30 km</strong></p>
-            <p id="map-help" class="note">지도에서 목표점을 클릭하세요.</p>
+            <p id="map-help" class="note">끌어서 이동 · 클릭하여 목표점 지정<span class="visually-hidden"> · 키보드는 방향키로 이동, Enter로 지도 중심을 목표점으로 지정</span></p>
             <p id="operation-intro" class="note" hidden></p>
-            <ol id="startup-steps" class="startup-steps" aria-label="시뮬레이션 시작 점검" hidden>
+            <progress id="startup-meter" class="startup-meter" aria-label="이륙 전 준비 점검 진행률" max="1" value="0" hidden></progress>
+            <details id="startup-details" class="startup-details" hidden>
+              <summary>준비 점검 내역</summary>
+              <ol class="startup-steps" aria-label="시뮬레이션 시작 점검">
               <li data-startup="docker_ready">시뮬레이션 환경 준비</li>
               <li data-startup="gazebo_ready">Gazebo 실행</li>
               <li data-startup="px4_ready">PX4 연결</li>
@@ -87,7 +95,8 @@
               <li data-startup="model_ready" data-preflight data-camera-check>감지 모델 실행</li>
               <li data-startup="capture_storage_ready" data-preflight data-camera-check>촬영 시험 저장</li>
               <li data-startup="authorization_saved" data-preflight>이륙 승인 기록</li>
-            </ol>
+              </ol>
+            </details>
             <dl id="mission-run" class="run-summary" hidden>
               <div><dt>실행 번호</dt><dd id="run-id"></dd></div>
               <div><dt class="visually-hidden">목표 좌표</dt><dd id="active-target">—</dd></div>
@@ -96,13 +105,10 @@
             <div id="live-capture-status" class="capture-health">
               <div><span>자동 촬영</span><strong data-capture-stage role="status">확인 중</strong></div>
               <p class="note" data-capture-counts></p>
+              <a id="live-capture-link" class="live-capture-link" href="#captures" hidden>이 임무의 촬영 기록</a>
             </div>
           </div>
           <div class="flight-tools">
-            <nav class="actions flight-links" aria-label="임무 기록">
-              <a class="button route-button" href="#saved-missions">저장된 임무</a>
-              <a class="button route-button" href="#history">실행 이력</a>
-            </nav>
             <ol id="flight-progress" class="flight-progress" aria-label="비행 진행 단계" hidden>
               <li data-step="takeoff"><span class="step-name"><img src="/static/alt/step-wait.svg" alt="" width="6" height="6">이륙</span><span class="step-status">대기</span></li>
               <li data-step="transition"><span class="step-name"><img src="/static/alt/step-wait.svg" alt="" width="6" height="6">고정익 전환</span><span class="step-status">대기</span></li>
@@ -115,11 +121,12 @@
         </div>
         <div class="legend" aria-label="비행 지도 범례">
           <span><i class="key key-plan"></i>예정 경로</span>
-          <button id="area-key" type="button" title="지도에서 임무 설정 범위 전체 보기" hidden><i class="key key-area"></i>임무 설정 범위</button>
+          <span id="area-key" hidden><i class="key key-area"></i>임무 설정 범위</span>
           <span id="track-key" hidden><i class="key key-track"></i>실제 비행 경로</span>
           <span id="return-key" hidden><i class="key key-return"></i>출발점까지 직선</span>
         </div>
         <a class="map-source" href="https://www.usgs.gov/programs/national-geospatial-program/national-map" target="_blank" rel="noopener" title="Map services and data available from U.S. Geological Survey, National Geospatial Program">항공 지도 · USGS</a>
+        <p id="map-imagery-status" class="map-imagery-status" role="status"></p>
         <button id="flight-camera-preview" class="flight-camera-preview" type="button" hidden
                 aria-haspopup="dialog" aria-controls="flight-camera-dialog" aria-label="기체 카메라 확대 보기">
           <span class="flight-camera-bar">
@@ -139,12 +146,21 @@
             <button id="map-zoom-out" type="button" aria-label="지도 축소" title="지도 축소">−</button>
             <button id="map-zoom-in" type="button" aria-label="지도 확대" title="지도 확대">+</button>
             <button id="map-home" type="button" disabled>출발점 보기</button>
+            <button id="map-area" type="button" hidden>임무 범위 보기</button>
             <button id="map-fit" type="button" disabled>전체 보기</button>
             <button id="map-follow" type="button" aria-pressed="false" hidden>기체 따라가기</button>
           </div>
         </div>
       </section>
       <form id="mission-form" class="flight-dock mission-form" aria-label="목표 위치와 고도">
+        <p id="mission-editing" class="mission-editing" hidden></p>
+        <div id="mission-draft" class="mission-draft" role="group" aria-labelledby="mission-draft-label" hidden>
+          <p id="mission-draft-label" class="note">이 탭에 임시로 저장된 임무 입력이 있습니다.</p>
+          <div class="actions">
+            <button id="mission-draft-restore" type="button">임시 입력 복원</button>
+            <button id="mission-draft-dismiss" class="text-button" type="button">임시 입력 지우기</button>
+          </div>
+        </div>
         <div class="mission-fields">
           <label for="mission-name">임무 이름 <small>(저장할 때 필요)</small>
             <input id="mission-name" type="text" maxlength="80" autocomplete="off" placeholder="예: 동쪽 해안 순찰">
@@ -159,11 +175,12 @@
             <span class="number-field"><input id="altitude" name="altitude" type="number" step="any" value="35" aria-describedby="mission-target-feedback" required><small>m</small></span>
           </label>
         </div>
+        <p id="mission-target-feedback" class="note error" role="status" hidden></p>
         <div class="mission-actions">
           <code class="note">출발점 N 0 m / E 0 m</code>
-          <p id="mission-target-feedback" class="note error" role="status" hidden></p>
           <p id="mission-feedback" class="message" role="status" hidden></p>
           <div class="actions">
+            <span class="mission-capture-setting"><a href="#captures">자동 촬영</a> <strong id="mission-capture-state">확인 중</strong></span>
             <button id="mission-new" class="text-button" type="button" hidden disabled>입력 초기화</button>
             <button id="mission-save" type="button" disabled>설정 저장</button>
             <button id="start" class="primary" type="submit" disabled>시뮬레이션 시작</button>
@@ -179,6 +196,7 @@
         </dl>
         <div class="actions run-command">
           <p id="return-status" class="return-status note" role="status" hidden></p>
+          <a id="landed-result" class="button primary route-button" href="#history" hidden>임무 결과 보기</a>
           <button id="return" class="primary" type="button" disabled hidden>출발점으로 귀환</button>
           <button id="stop" class="danger" type="button" disabled hidden>시뮬레이션 종료</button>
         </div>
@@ -188,7 +206,6 @@
     <section id="saved-missions" class="mission-workspace" aria-labelledby="mission-library-title" hidden>
       <header class="page-heading section-heading mission-heading">
         <div><h1 id="mission-library-title" tabindex="-1">저장된 임무</h1><p>저장한 좌표와 고도를 다시 불러올 수 있습니다.</p></div>
-        <a class="button" href="#mission">임무 관제로 돌아가기</a>
       </header>
       <div class="panel mission-library">
         <div id="mission-test-preset" class="mission-test-preset" hidden>
@@ -208,19 +225,37 @@
     <section id="history" class="history-workspace" aria-labelledby="history-title" hidden>
       <header class="page-heading section-heading history-heading">
         <h1 id="history-title" tabindex="-1">실행 이력</h1>
-        <a class="button" href="#mission">임무 관제로 돌아가기</a>
+        <div class="history-heading-tools">
+          <p id="history-result-total" class="history-result-total note" role="status" hidden></p>
+          <button id="history-export" type="button" disabled>현재 페이지 CSV 저장</button>
+        </div>
       </header>
       <div class="panel history-panel">
         <form id="history-filters" class="history-filters" aria-label="실행 이력 검색">
-          <label><span>실행 날짜 <small>한국 시간</small></span><input name="day" type="date"></label>
-          <label>상태<select name="phase"><option value="">전체</option></select></label>
-          <label>실행 번호<input name="run_id" inputmode="numeric" pattern="[1-9][0-9]{0,19}" maxlength="20" placeholder="전체"></label>
-          <div class="actions">
-            <button class="primary" type="submit">검색</button>
-            <button id="history-clear" type="button">초기화</button>
+          <fieldset class="history-groups">
+            <legend class="visually-hidden">실행 상태</legend>
+            <label><input type="radio" name="group" value="" checked><span>전체</span></label>
+            <label><input type="radio" name="group" value="complete"><span>완료</span></label>
+            <label><input type="radio" name="group" value="progress"><span>진행 중</span></label>
+            <label><input type="radio" name="group" value="failed"><span>실패</span></label>
+          </fieldset>
+          <div class="history-search">
+            <label><span>실행 날짜 <small>한국 시간</small></span><input name="day" type="date" min="1001-01-01" max="9999-12-31"></label>
+            <label>실행 번호<input name="run_id" inputmode="numeric" pattern="[1-9][0-9]{0,19}" maxlength="20" placeholder="전체"></label>
+            <div class="actions">
+              <button class="primary" type="submit">검색</button>
+              <button id="history-clear" type="button">초기화</button>
+            </div>
           </div>
+          <details class="history-advanced">
+            <summary>세부 상태</summary>
+            <label>비행 단계<select name="phase"><option value="">선택 안 함</option></select></label>
+          </details>
         </form>
-        <p id="history-empty" class="note" role="status">실행 이력을 불러오는 중입니다.</p>
+        <div class="history-message">
+          <p id="history-empty" class="note" role="status">실행 이력을 불러오는 중입니다.</p>
+          <button id="history-message-action" type="button" hidden></button>
+        </div>
         <div id="history-scroll" class="table-scroll" role="region" aria-labelledby="history-title" tabindex="0" hidden>
           <table>
             <thead><tr><th scope="col">실행 번호</th><th scope="col">목표 좌표</th><th scope="col">목표 고도</th><th scope="col">상태</th><th scope="col">시작 시각 (한국 시간)</th><th scope="col"><span class="visually-hidden">임무 상세</span></th></tr></thead>
@@ -240,7 +275,10 @@
     <section id="run-detail" class="history-workspace" aria-labelledby="run-detail-title" hidden>
       <header class="page-heading section-heading history-heading">
         <h1 id="run-detail-title" tabindex="-1">임무 결과</h1>
-        <a class="button" href="#history">실행 이력으로 돌아가기</a>
+        <div class="actions run-detail-actions">
+          <button id="run-reuse" class="primary" type="button" aria-describedby="run-detail-status" hidden>이 설정 불러오기</button>
+          <a id="run-back-history" class="button" href="#history">실행 이력으로 돌아가기</a>
+        </div>
       </header>
       <p id="run-detail-status" class="status" role="status"></p>
       <div id="run-detail-content" hidden>
@@ -249,18 +287,11 @@
             <div><dt>상태</dt><dd><span id="run-detail-phase" class="status-pill"></span></dd></div>
             <div><dt>목표 좌표</dt><dd id="run-detail-target"></dd></div>
             <div><dt>목표 고도 · 출발점 기준</dt><dd id="run-detail-altitude"></dd></div>
+            <div><dt>촬영 기록</dt><dd id="run-detail-capture-count"></dd></div>
             <div><dt>시작 시각 · 한국 시간</dt><dd id="run-detail-start"></dd></div>
           </dl>
           <p id="run-detail-message" class="note"></p>
         </div>
-        <section class="panel run-timeline" aria-labelledby="run-timeline-title">
-          <h2 id="run-timeline-title">임무 타임라인</h2>
-          <ol id="run-timeline-list"></ol>
-          <div id="result-capture-status" class="capture-health">
-            <div><span>자동 촬영</span><strong data-capture-stage></strong></div>
-            <p class="note" data-capture-counts></p>
-          </div>
-        </section>
         <div class="run-record-grid">
           <section class="panel" aria-labelledby="run-track-title">
             <header class="section-heading"><h2 id="run-track-title">비행 경로</h2><span id="run-track-count" class="note"></span></header>
@@ -275,6 +306,7 @@
               </div>
             </div>
             <p id="run-track-note" class="note"></p>
+            <p id="run-track-capture" class="note" hidden></p>
           </section>
           <section class="panel run-record-captures" aria-labelledby="run-captures-title">
             <header class="section-heading">
@@ -282,7 +314,7 @@
               <a id="run-all-captures" class="button route-button" href="#captures">촬영 기록에서 보기</a>
             </header>
             <p id="run-capture-status" class="note" role="status"></p>
-            <div id="run-capture-preview" hidden>
+            <div id="run-capture-preview" role="group" aria-labelledby="run-capture-caption" tabindex="-1" hidden>
               <img id="run-capture-photo" alt="선택한 촬영 기록">
               <div class="run-capture-meta">
                 <strong id="run-capture-video-name" class="capture-video-title" hidden></strong>
@@ -302,8 +334,20 @@
                 <button id="run-capture-next" type="button">다음</button>
               </div>
             </nav>
+            <div id="result-capture-status" class="capture-health">
+              <div><span>자동 촬영</span><strong data-capture-stage></strong></div>
+              <p class="note" data-capture-counts></p>
+            </div>
           </section>
         </div>
+        <section class="panel run-timeline" aria-labelledby="run-timeline-title">
+          <h2 id="run-timeline-title">임무 타임라인</h2>
+          <ol id="run-timeline-list"></ol>
+          <details id="run-preflight" class="run-preflight" hidden>
+            <summary>이륙 전 준비 점검 <span id="run-preflight-count" class="note"></span></summary>
+            <ol id="run-preflight-list"></ol>
+          </details>
+        </section>
       </div>
     </section>
 
@@ -336,55 +380,74 @@
         <strong id="capture-empty-title">아직 촬영 기록이 없습니다</strong>
         <p id="capture-empty-note" class="note">순찰 중 선박을 촬영하면 여기에 표시됩니다.</p>
       </div>
-      <section id="capture-preview" class="capture-album" aria-labelledby="capture-preview-title" hidden>
-        <figure class="capture-frame">
-          <img id="capture-photo" draggable="false" alt="기체 카메라로 촬영한 선박">
-          <div class="capture-zoom-tools" role="group" aria-label="사진 확대 조작" hidden>
-            <button id="capture-zoom-out" type="button" aria-label="사진 축소" title="사진 축소">−</button>
-            <button id="capture-zoom-reset" type="button" aria-label="사진 확대 초기화" title="사진 확대 초기화">100%</button>
-            <button id="capture-zoom-in" type="button" aria-label="사진 확대" title="사진 확대">+</button>
+      <div id="capture-browser" class="capture-album" hidden>
+        <aside class="capture-library" aria-labelledby="capture-list-title">
+          <div class="capture-library-heading">
+            <h2 id="capture-list-title">촬영 목록</h2>
+            <p id="capture-list-total" class="note"></p>
           </div>
-          <p id="capture-photo-error" hidden>사진을 불러오지 못했습니다.</p>
-        </figure>
-        <div class="capture-detail">
-          <header>
-            <div class="capture-detail-heading">
-              <h2 id="capture-preview-title"></h2>
-              <button id="capture-delete" class="danger capture-remove" type="button" aria-haspopup="dialog"
-                      aria-controls="capture-delete-dialog">기록 삭제</button>
-            </div>
-            <time id="capture-time"></time><a id="capture-run" title="임무 결과 지도에서 촬영 위치 보기"></a>
-          </header>
-          <dl class="capture-metadata">
-            <div><dt>감지 결과</dt><dd id="capture-detection"></dd></div>
-            <div><dt>촬영 당시 기체 위치</dt><dd id="capture-position"></dd></div>
-            <div id="capture-video-metadata" class="capture-video-metadata" hidden>
-              <dt>영상 이름</dt>
-              <dd>
-                <span id="capture-video-name"></span>
-                <button id="capture-edit-name" type="button" aria-label="영상 이름 편집" aria-haspopup="dialog"
-                        aria-controls="capture-name-dialog">이름 편집</button>
-              </dd>
-              <dd id="capture-name-status" class="note" role="status"></dd>
-            </div>
-          </dl>
-          <div class="actions">
-            <a id="capture-original" class="button" target="_blank" rel="noopener">사진 원본 열기</a>
-            <button id="capture-watch" class="primary" type="button">영상 보기</button>
-            <button id="capture-train" type="button">학습 자료로 보내기</button>
-            <a id="capture-train-link" class="button" href="#training" hidden>라벨링 열기</a>
+          <ul id="capture-list" class="capture-list" aria-labelledby="capture-list-title" aria-keyshortcuts="ArrowUp ArrowDown"></ul>
+          <nav id="capture-pagination" class="capture-pagination" aria-label="촬영 기록 페이지" hidden>
+            <button id="capture-previous" type="button" aria-label="이전 페이지">이전</button>
+            <span id="capture-page" class="note"></span>
+            <button id="capture-next" type="button" aria-label="다음 페이지">다음</button>
+          </nav>
+        </aside>
+        <section id="capture-preview" class="capture-selection" aria-labelledby="capture-preview-title">
+          <div class="capture-media">
+            <nav id="capture-record-navigation" class="capture-record-navigation" aria-label="선택한 촬영 기록 이동">
+              <button id="capture-record-previous" type="button" aria-controls="capture-preview" aria-keyshortcuts="ArrowLeft ArrowRight" aria-disabled="true">이전 기록</button>
+              <p id="capture-record-position" class="note" role="status" aria-atomic="true"></p>
+              <button id="capture-record-next" type="button" aria-controls="capture-preview" aria-keyshortcuts="ArrowLeft ArrowRight" aria-disabled="true">다음 기록</button>
+            </nav>
+            <figure class="capture-frame">
+              <img id="capture-photo" draggable="false" alt="기체 카메라로 촬영한 선박">
+              <div class="capture-zoom-tools" role="group" aria-label="사진 확대 조작" hidden>
+                <button id="capture-zoom-out" type="button" aria-label="사진 축소" title="사진 축소">−</button>
+                <button id="capture-zoom-reset" type="button" aria-label="사진 확대 초기화" title="사진 확대 초기화">100%</button>
+                <button id="capture-zoom-in" type="button" aria-label="사진 확대" title="사진 확대">+</button>
+              </div>
+              <p id="capture-photo-loading" class="capture-photo-loading" role="status" hidden>사진을 불러오는 중입니다.</p>
+              <p id="capture-photo-error" hidden>사진을 불러오지 못했습니다.</p>
+            </figure>
           </div>
-          <p id="capture-train-status" class="note" role="status"></p>
-        </div>
-        <ul id="capture-list" class="capture-list" aria-label="순찰 촬영 기록"></ul>
-      </section>
-      <nav id="capture-pagination" class="pagination" aria-label="촬영 기록 페이지" hidden>
-        <span id="capture-page" class="note"></span>
-        <div class="actions">
-          <button id="capture-previous" type="button">이전</button>
-          <button id="capture-next" type="button">다음</button>
-        </div>
-      </nav>
+          <div class="capture-detail">
+            <header>
+              <div class="capture-detail-heading">
+                <h2 id="capture-preview-title"></h2>
+                <button id="capture-delete" class="danger capture-remove" type="button" aria-haspopup="dialog"
+                        aria-controls="capture-delete-dialog">기록 삭제</button>
+              </div>
+              <div class="capture-detail-context">
+                <time id="capture-time"></time>
+                <a id="capture-run"></a>
+              </div>
+            </header>
+            <dl class="capture-metadata">
+              <div><dt>감지 결과</dt><dd id="capture-detection"></dd></div>
+              <div><dt>촬영 당시 기체 위치</dt><dd id="capture-position"></dd></div>
+              <div id="capture-video-metadata" class="capture-video-metadata" hidden>
+                <dt>영상 이름</dt>
+                <dd>
+                  <span id="capture-video-name"></span>
+                  <button id="capture-edit-name" type="button" aria-label="영상 이름 편집" aria-haspopup="dialog"
+                          aria-controls="capture-name-dialog">이름 편집</button>
+                </dd>
+                <dd id="capture-name-status" class="note" role="status"></dd>
+              </div>
+            </dl>
+            <div class="capture-actions">
+              <button id="capture-watch" class="primary" type="button">영상 보기</button>
+              <div class="capture-actions-secondary">
+                <a id="capture-original" class="button" target="_blank" rel="noopener">사진 원본 열기</a>
+                <button id="capture-train" type="button">학습 자료로 보내기</button>
+                <a id="capture-train-link" class="button" href="#training" hidden>라벨링 열기</a>
+              </div>
+            </div>
+            <p id="capture-train-status" class="note" role="status"></p>
+          </div>
+        </section>
+      </div>
     </section>
 
     <section id="training" class="training-workspace" aria-label="선박 감지 모델" hidden>
@@ -418,11 +481,12 @@
             <button id="retry-upload" type="button" hidden>실패한 파일 재시도</button>
             <div id="dataset-controls" class="dataset-controls" hidden>
               <dl class="counts" aria-label="학습 자료 요약">
-                <div><dt>전체</dt><dd id="count-all">—</dd></div>
-                <div><dt>검토 대기</dt><dd id="count-pending">—</dd></div>
+                <div><dt>검토 완료</dt><dd id="count-reviewed">—</dd></div>
                 <div><dt>선박 표시</dt><dd id="count-positive">—</dd></div>
+                <div><dt>검토 대기</dt><dd id="count-pending">—</dd></div>
               </dl>
               <div class="dataset-filters">
+                <button id="review-pending" class="primary" type="button" hidden>검토 시작</button>
                 <label class="filter"><span class="visually-hidden">라벨 상태</span>
                   <select id="sample-filter">
                     <option value="all">모든 라벨 상태</option><option value="pending">검토 대기</option>
@@ -433,6 +497,12 @@
                   <select id="video-source"><option value="">전체 사진·영상</option></select>
                 </label>
               </div>
+              <form id="dataset-search-form" class="dataset-search" role="search" aria-label="학습 자료 검색">
+                <label class="visually-hidden" for="dataset-search-input">파일 이름</label>
+                <input id="dataset-search-input" type="search" maxlength="120" placeholder="파일 이름 검색" autocomplete="off">
+                <button type="submit" aria-controls="sample-table">검색</button>
+                <button id="dataset-clear-search" type="button" class="text-button" aria-label="파일 이름 검색 지우기" disabled>지우기</button>
+              </form>
             </div>
             <p id="dataset-status" class="note" role="status">학습 자료를 불러오는 중입니다.</p>
             <p id="dataset-feedback" class="status" role="status"></p>
@@ -468,6 +538,15 @@
                 </details>
               </form>
             </section>
+            <section id="current-model" class="model-row current-model" aria-labelledby="current-model-title" hidden>
+              <div>
+                <h2 id="current-model-title">순찰에 사용할 모델</h2>
+                <div class="current-model-name"><strong id="model-name"></strong><span id="model-tag" class="status-pill"></span></div>
+                <p id="model-identity" class="note" hidden></p>
+              </div>
+              <a id="weights-download" href="/api/training/model/weights" hidden>모델 다운로드</a>
+              <p id="model-notice" class="note" role="status"></p>
+            </section>
             <section id="job-results-panel" class="model-row results-row" aria-labelledby="job-results-title" hidden>
               <h2 id="job-results-title">최근 학습</h2>
               <div>
@@ -484,6 +563,7 @@
                   <p id="result-metric-note" class="note status-warning" hidden>검증 이미지가 1장이므로 감지 성능은 참고용입니다.</p>
                 </div>
               </div>
+              <a id="recent-model-compare" class="button recent-model-compare" href="#training-history" hidden>모델 비교</a>
               <details id="artifacts" class="training-disclosure result-files" hidden>
                 <summary>결과 파일</summary>
                 <div class="actions">
@@ -491,14 +571,6 @@
                   <a id="log-download" href="#">학습 로그</a>
                 </div>
               </details>
-            </section>
-            <section id="current-model" class="model-row current-model" aria-labelledby="current-model-title" hidden>
-              <div>
-                <h2 id="current-model-title">현재 모델</h2>
-                <div class="current-model-name"><strong id="model-name"></strong><span id="model-tag" class="status-pill"></span></div>
-              </div>
-              <a id="weights-download" href="/api/training/model/weights" hidden>모델 다운로드</a>
-              <p id="model-notice" class="note" role="status"></p>
             </section>
           </div>
         </div>
@@ -510,20 +582,37 @@
             <div><h1 id="editor-title" tabindex="-1">선박 라벨링</h1><p id="editor-file" class="note"></p></div>
             <button id="close-editor" type="button">목록으로</button>
           </header>
+          <div class="label-navigation">
+            <p id="label-position" class="note" aria-live="polite"></p>
+            <div class="actions" role="group" aria-label="이미지 이동">
+              <button id="previous-label-image" type="button" aria-keyshortcuts="ArrowLeft" disabled>이전 이미지</button>
+              <button id="next-label-image" type="button" aria-keyshortcuts="ArrowRight" disabled>다음 이미지</button>
+            </div>
+          </div>
           <div class="label-guide">
             <p>선박마다 사각형을 그린 뒤 라벨을 저장하세요.</p>
             <details class="training-disclosure label-shortcuts">
               <summary>단축키</summary>
               <p class="note" aria-label="라벨링 단축키">
-                <span><kbd>S</kbd> 라벨 저장</span><span><kbd>N</kbd> 선박 없음</span><span><kbd>→</kbd> 다음 이미지</span>
+                <span><kbd>S</kbd> 라벨 저장</span><span><kbd>N</kbd> 선박 없음</span>
+                <span><kbd>←</kbd> 이전 이미지</span><span><kbd>→</kbd> 다음 이미지</span>
               </p>
             </details>
           </div>
           <div class="label-layout">
             <div class="image-area">
-              <div id="label-stage" class="label-stage">
-                <img id="label-image" alt="선박 위치를 표시할 이미지">
-                <svg id="box-layer" viewBox="0 0 1000 1000" preserveAspectRatio="none" aria-hidden="true"></svg>
+              <div id="label-viewport" class="label-viewport" tabindex="0" aria-label="라벨링 이미지 영역">
+                <div class="label-image-track">
+                  <div id="label-stage" class="label-stage">
+                    <img id="label-image" alt="선박 위치를 표시할 이미지">
+                    <svg id="box-layer" viewBox="0 0 1000 1000" preserveAspectRatio="none" aria-hidden="true"></svg>
+                  </div>
+                </div>
+              </div>
+              <div class="label-zoom actions" role="group" aria-label="라벨링 이미지 확대 조작">
+                <button id="label-zoom-out" type="button" aria-label="라벨링 이미지 축소" disabled>−</button>
+                <button id="label-zoom-reset" type="button" title="확대 초기화" aria-label="확대 초기화" disabled>100%</button>
+                <button id="label-zoom-in" type="button" aria-label="라벨링 이미지 확대">+</button>
               </div>
             </div>
             <aside class="box-sidebar">
@@ -544,10 +633,10 @@
     </section>
     <section id="training-history" class="history-workspace" aria-labelledby="training-history-title" hidden>
       <header class="page-heading section-heading history-heading">
-        <div><h1 id="training-history-title" tabindex="-1">학습 이력</h1><p>학습 설정과 결과를 실행별로 비교하세요.</p></div>
+        <div><h1 id="training-history-title" tabindex="-1">학습 이력</h1><p class="training-history-intro">학습 설정과 결과를 실행별로 비교하세요.</p></div>
         <a class="button" href="#training">모델 학습으로 돌아가기</a>
       </header>
-      <div class="panel history-panel">
+      <div class="panel history-panel training-history-list">
         <p id="training-history-status" class="status" role="status"></p>
         <div id="training-history-table" class="table-scroll" role="region" aria-labelledby="training-history-title" tabindex="0" hidden>
           <table>
@@ -565,13 +654,22 @@
       </div>
       <section id="model-compare" class="panel model-compare" aria-labelledby="model-compare-title" hidden>
         <div class="section-heading">
-          <h2 id="model-compare-title" tabindex="-1">검증 이미지 모델 비교</h2>
+          <div>
+            <h2 id="model-compare-title" tabindex="-1">검증 이미지 모델 비교</h2>
+            <p id="model-compare-run" class="note"></p>
+          </div>
           <button id="model-compare-close" type="button">비교 닫기</button>
         </div>
-        <form id="model-compare-form" class="actions" hidden>
-          <label>검증 이미지 <select id="model-compare-image"></select></label>
-          <button class="primary" type="submit">감지 결과 비교</button>
-        </form>
+        <div class="model-compare-controls">
+          <form id="model-compare-form" class="actions" hidden>
+            <label>검증 이미지 <select id="model-compare-image"></select></label>
+            <button class="primary" type="submit">감지 결과 비교</button>
+          </form>
+          <figure id="model-compare-sample" class="model-compare-sample" hidden>
+            <img id="model-compare-thumb" alt="선택한 검증 이미지">
+            <figcaption id="model-compare-filename" class="note"></figcaption>
+          </figure>
+        </div>
         <p id="model-compare-status" class="note" role="status"></p>
         <div id="model-compare-results" class="model-compare-results" hidden>
           <figure data-model-result="base">
@@ -587,10 +685,17 @@
     </section>
   </main>
 
-  <dialog id="flight-camera-dialog" class="flight-camera-dialog" aria-labelledby="flight-camera-title">
+  <dialog id="flight-camera-dialog" class="flight-camera-dialog" aria-labelledby="flight-camera-title" aria-describedby="flight-camera-drag-help">
     <header class="flight-camera-toolbar">
-      <h2 id="flight-camera-title">기체 카메라</h2>
+      <h2 id="flight-camera-title" title="드래그하여 카메라 창 이동">기체 카메라</h2>
       <form method="dialog">
+        <button id="flight-camera-center" type="button" aria-disabled="true" title="카메라 창을 화면 가운데로 이동">
+          <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true">
+            <path d="M5 9V5h4m6 0h4v4m0 6v4h-4m-6 0H5v-4"/>
+            <circle cx="12" cy="12" r="2.5"/>
+          </svg>
+          가운데로
+        </button>
         <button type="submit" class="flight-camera-close" autofocus>
           <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true">
             <path d="m6 6 12 12M18 6 6 18"/>
@@ -599,6 +704,7 @@
         </button>
       </form>
     </header>
+    <p id="flight-camera-drag-help" class="visually-hidden">제목이나 영상 영역을 마우스로 드래그해 창을 옮길 수 있습니다.</p>
     <div id="flight-camera-viewer" class="flight-camera-viewer"></div>
   </dialog>
   <dialog id="label-exit-dialog" aria-labelledby="label-exit-title" aria-describedby="label-exit-description">
@@ -617,7 +723,7 @@
     <form method="dialog">
       <h2 id="stop-title">시뮬레이션을 종료할까요?</h2>
       <p id="stop-description">진행 중인 비행이 종료됩니다.</p>
-      <div class="actions"><button value="cancel" autofocus>취소</button><button class="danger" value="stop">시뮬레이션 종료</button></div>
+      <div class="actions"><button value="cancel" autofocus>취소</button><button id="stop-confirm" class="danger" value="stop">시뮬레이션 종료</button></div>
     </form>
   </dialog>
 

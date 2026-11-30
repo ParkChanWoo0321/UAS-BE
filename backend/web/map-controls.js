@@ -8,8 +8,10 @@ export function createMapControls(canvas, { redraw, selectTarget, allowMotion })
   const referenceLabel = document.getElementById("map-reference");
   const number = new Intl.NumberFormat("ko-KR", { maximumFractionDigits: 0 });
   const zoomStep = 1.25;
+  const moveDuration = 200;
   let projection;
   let camera = null;
+  let moveFrame = null;
   let following = false;
   let selectable = true;
   let drag = null;
@@ -26,8 +28,42 @@ export function createMapControls(canvas, { redraw, selectTarget, allowMotion })
     return [area ? Math.min(minimum, areaScale()) : minimum, projection.baseScale * 8];
   }
 
+  function cancelMove() {
+    if (moveFrame !== null) cancelAnimationFrame(moveFrame);
+    moveFrame = null;
+  }
+
+  function moveCamera(center, scale) {
+    cancelMove();
+    following = false;
+    const reference = projection.reference;
+    const from = projection.unmap(projection.center);
+    const fromScale = projection.scale;
+    const distance = Math.hypot(center[0] - from[0], center[1] - from[1]) * fromScale;
+    if (!allowMotion.matches || (distance < 1 && Math.abs(scale / fromScale - 1) < .001)) {
+      camera = { center, scale, reference };
+      redraw();
+      return;
+    }
+
+    const start = performance.now();
+    function move(now) {
+      const fraction = allowMotion.matches ? Math.max(0, Math.min(1, (now - start) / moveDuration)) : 1;
+      const eased = 1 - (1 - fraction) ** 3;
+      camera = fraction === 1 ? { center, scale, reference } : {
+        center: from.map((value, axis) => value + (center[axis] - value) * eased),
+        scale: fromScale * (scale / fromScale) ** eased,
+        reference,
+      };
+      moveFrame = fraction < 1 ? requestAnimationFrame(move) : null;
+      redraw();
+    }
+    moveFrame = requestAnimationFrame(move);
+  }
+
   function zoom(factor, anchor = projection?.center) {
     if (!projection) return false;
+    cancelMove();
     const [min, max] = bounds();
     const scale = Math.max(min, Math.min(max, projection.scale * factor));
     if (scale === projection.scale) return false;
@@ -40,12 +76,14 @@ export function createMapControls(canvas, { redraw, selectTarget, allowMotion })
   }
 
   function reset() {
+    cancelMove();
     following = false;
     camera = null;
     redraw();
   }
 
   function pan(frame, x, y) {
+    cancelMove();
     following = false;
     camera = { center: frame.unmap([frame.center[0] - x, frame.center[1] - y]), scale: frame.scale, reference: frame.reference };
     redraw();
@@ -58,6 +96,7 @@ export function createMapControls(canvas, { redraw, selectTarget, allowMotion })
 
   function place(point) {
     if (!selectable || !projection) return;
+    cancelMove();
     const previous = camera;
     camera ??= { center: projection.unmap(projection.center), scale: projection.scale, reference: projection.reference };
     const target = selectTarget(projection.unmap(point));
@@ -76,16 +115,14 @@ export function createMapControls(canvas, { redraw, selectTarget, allowMotion })
   zoomOut.addEventListener("click", () => zoom(1 / zoomStep));
   zoomIn.addEventListener("click", () => zoom(zoomStep));
   home.addEventListener("click", () => {
-    if (!projection) return;
-    following = false;
-    camera = { center: [0, 0], scale: projection.scale, reference: projection.reference };
-    redraw();
+    if (projection) moveCamera([0, 0], projection.scale);
   });
   fit.addEventListener("click", reset);
   follow.addEventListener("click", () => {
     if (following) {
       reset();
     } else if (projection) {
+      cancelMove();
       camera = { center: projection.unmap(projection.center), scale: projection.scale, reference: projection.reference };
       following = true;
       redraw();
@@ -98,6 +135,7 @@ export function createMapControls(canvas, { redraw, selectTarget, allowMotion })
   }, { passive: false });
   canvas.addEventListener("pointerdown", event => {
     if (!projection || !event.isPrimary || event.button !== 0) return;
+    cancelMove();
     drag = { id: event.pointerId, start: clientPoint(event), frame: projection, moved: false };
     canvas.setPointerCapture(event.pointerId);
   });
@@ -135,21 +173,18 @@ export function createMapControls(canvas, { redraw, selectTarget, allowMotion })
   });
 
   return {
+    resetView: reset,
     showArea() {
       if (!area || !projection) return;
-      following = false;
-      camera = {
-        center: [(area.east_min + area.east_max) / 2, (area.north_min + area.north_max) / 2],
-        scale: areaScale(), reference: projection.reference,
-      };
-      redraw();
+      moveCamera([(area.east_min + area.east_max) / 2, (area.north_min + area.north_max) / 2], areaScale());
     },
     camera(position) {
       return following && position ? { ...camera, center: position } : camera;
     },
-    update({ active, position, canSelect, targetArea }) {
+    update({ active, position, canSelect, targetArea, resetView }) {
       area = targetArea;
-      if (!active && following) {
+      if (resetView || (!active && following)) {
+        cancelMove();
         following = false;
         camera = null;
       }
@@ -161,7 +196,10 @@ export function createMapControls(canvas, { redraw, selectTarget, allowMotion })
     setProjection(next) {
       projection = next;
       home.disabled = !projection;
-      if (!projection) return;
+      if (!projection) {
+        cancelMove();
+        return;
+      }
       const [min, max] = bounds();
       zoomOut.disabled = projection.scale <= min;
       zoomIn.disabled = projection.scale >= max;

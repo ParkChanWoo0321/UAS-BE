@@ -13,6 +13,7 @@ const local = [];
 const tiles = new Map();
 const views = new Map();
 let loadingAtlas = false;
+let atlasManifestPending = true;
 let repaintFrame = 0;
 
 const clamp = (value, min, max) => Math.max(min, Math.min(max, value));
@@ -61,16 +62,23 @@ function loadLocalAtlas() {
         const fraction = 1 / 2 ** entry.zoom;
         const layer = {
           x: entry.x * fraction, y: entry.y * fraction,
-          width: entry.columns * fraction, height: entry.rows * fraction, ready: false,
+          width: entry.columns * fraction, height: entry.rows * fraction, ready: false, failed: false,
         };
         layer.image = picture(new URL(entry.asset, assetFolder), () => {
           layer.ready = true;
           repaintVisible();
-        }, () => {});
+        }, () => {
+          layer.failed = true;
+          repaintVisible();
+        });
         local.push(layer);
       }
     })
-    .catch(() => {}); // The public tile service can still load if a local asset is missing.
+    .catch(() => {}) // The public tile service can still load if a local asset is missing.
+    .finally(() => {
+      atlasManifestPending = false;
+      repaintVisible();
+    });
 }
 
 function getTiles(plot, bounds) {
@@ -102,27 +110,39 @@ function queueTiles(view, visible) {
     for (const tile of visible) {
       if (tiles.has(tile.key)) continue;
       if (tiles.size >= tileLimit) tiles.delete(tiles.keys().next().value);
-      const record = { ready: false };
+      const record = { ready: false, failed: false };
       record.image = picture(base + "/" + tile.key + "?blankTile=false", () => {
         record.ready = true;
         repaintVisible();
-      }, () => {}, true);
+      }, () => {
+        record.failed = true;
+        repaintVisible();
+      }, true);
       tiles.set(tile.key, record);
     }
   }, frameDelay);
 }
 
-function drawLayer(ctx, layer, bounds) {
-  if (!layer.ready || layer.y >= bounds.south || layer.y + layer.height <= bounds.north) return;
+function visibleWraps(layer, bounds) {
+  if (layer.y >= bounds.south || layer.y + layer.height <= bounds.north) return null;
   const first = Math.floor(bounds.west - layer.x - layer.width) + 1;
   const end = Math.ceil(bounds.east - layer.x);
-  if (end - first > 6) return;
+  return end > first && end - first <= 6 ? [first, end] : null;
+}
+
+function drawLayer(ctx, layer, [first, end]) {
   for (let wrap = first; wrap < end; wrap++) {
     ctx.drawImage(layer.image, layer.x + wrap, layer.y, layer.width, layer.height);
   }
 }
 
-export function drawGeographicMap(ctx, canvas, plot, redraw) {
+function showImageryStatus(element, available, waiting) {
+  if (!element) return;
+  const message = available ? "" : waiting ? "항공 사진을 불러오는 중" : "항공 사진을 불러오지 못했습니다 · 좌표 격자 표시 중";
+  if (element.textContent !== message) element.textContent = message;
+}
+
+export function drawGeographicMap(ctx, canvas, plot, redraw, imageryStatus) {
   loadLocalAtlas();
   let view = views.get(canvas);
   if (!view) {
@@ -138,6 +158,7 @@ export function drawGeographicMap(ctx, canvas, plot, redraw) {
   const bounds = { west, north, east, south };
   if (![west, north, east, south].every(Number.isFinite) || Math.abs(west) > 1e6 || Math.abs(east) > 1e6) {
     queueTiles(view, []);
+    showImageryStatus(imageryStatus, false, false);
     return;
   }
   const visible = getTiles(plot, bounds);
@@ -147,15 +168,26 @@ export function drawGeographicMap(ctx, canvas, plot, redraw) {
   const scale = metresPerWorld * plot.scale;
   ctx.save();
   ctx.transform(scale, 0, 0, scale, homeX - origin[0] * scale, homeY - origin[1] * scale);
-  for (const layer of local) drawLayer(ctx, layer, bounds);
+  let available = false;
+  let waiting = atlasManifestPending;
+  for (const layer of local) {
+    const wraps = visibleWraps(layer, bounds);
+    if (!wraps) continue;
+    if (layer.ready) {
+      available = true;
+      drawLayer(ctx, layer, wraps);
+    } else if (!layer.failed) waiting = true;
+  }
   for (const tile of visible) {
     const loaded = tiles.get(tile.key);
     if (loaded?.ready) {
+      available = true;
       const size = tile.size + .25 / scale;
       ctx.drawImage(loaded.image, tile.x, tile.y, size, size);
-    }
+    } else if (!loaded?.failed) waiting = true;
   }
   ctx.restore();
   ctx.fillStyle = "#12283b46";
   ctx.fillRect(0, 0, width, height);
+  showImageryStatus(imageryStatus, available, waiting);
 }

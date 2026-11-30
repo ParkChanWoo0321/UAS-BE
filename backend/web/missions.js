@@ -1,5 +1,36 @@
 const endpoint = "/api/missions";
 const format = new Intl.NumberFormat("ko-KR", { maximumFractionDigits: 1 });
+const draftKey = "alt.mission-draft.v1";
+const draftFields = { name: 80, north: 64, east: 64, altitude: 64 };
+
+function validDraft(value) {
+  return value && Object.entries(draftFields).every(([field, limit]) =>
+    typeof value[field] === "string" && value[field].length <= limit);
+}
+
+function writeDraft(draft) {
+  try {
+    if (draft) window.sessionStorage.setItem(draftKey, JSON.stringify(draft));
+    else window.sessionStorage.removeItem(draftKey);
+  } catch {
+    // The form remains usable when browser storage is unavailable.
+  }
+}
+
+function readDraft() {
+  try {
+    const raw = window.sessionStorage.getItem(draftKey);
+    if (!raw) return null;
+    const draft = JSON.parse(raw);
+    if (validDraft(draft)) {
+      return Object.fromEntries(Object.keys(draftFields).map(field => [field, draft[field]]));
+    }
+  } catch {
+    // Ignore an unavailable or malformed draft.
+  }
+  writeDraft(null);
+  return null;
+}
 
 async function requestMission(path, { method = "GET", data } = {}) {
   const headers = method === "GET" ? {} : { "X-Maritime-Control": "1" };
@@ -24,6 +55,7 @@ export function createMissionControls({ readTarget, applyTarget, resetTarget }) 
   const list = byId("list");
   const name = byId("name");
   const save = byId("save");
+  const editing = byId("editing");
   const fresh = byId("new");
   const empty = byId("empty");
   const search = byId("search");
@@ -34,6 +66,16 @@ export function createMissionControls({ readTarget, applyTarget, resetTarget }) 
   const description = byId("delete-description");
   const testPreset = byId("test-preset");
   const testLoad = byId("test-load");
+  const form = byId("form");
+  const draftNotice = byId("draft");
+  const restore = byId("draft-restore");
+  const dismiss = byId("draft-dismiss");
+  const inputs = { name, north: form.elements.north, east: form.elements.east, altitude: form.elements.altitude };
+  const readInputs = () => Object.fromEntries(Object.entries(inputs).map(([field, input]) => [field, input.value]));
+  const initialInputs = readInputs();
+  let baseline = initialInputs;
+  let draft = readDraft();
+  let offerDraft = Boolean(draft);
   let testMission;
   let missions = [];
   let selectedId = null;
@@ -42,6 +84,7 @@ export function createMissionControls({ readTarget, applyTarget, resetTarget }) 
   let pending = false;
   let locked = false;
   let changed = false;
+  let targetValid = false;
 
   function refreshReset(value = changed) {
     changed = value;
@@ -52,11 +95,50 @@ export function createMissionControls({ readTarget, applyTarget, resetTarget }) 
     return ready && !pending && !locked;
   }
 
+  function updateSave() {
+    save.disabled = !canEdit() || !targetValid || !name.value.trim();
+  }
+
   function show(region, message = "", tone = "") {
     region.textContent = message;
     region.classList.toggle("error", tone === "error");
     region.classList.toggle("status-success", tone === "success");
     region.hidden = !message;
+  }
+
+  function renderDraft() {
+    draftNotice.hidden = !offerDraft || locked;
+    restore.disabled = pending;
+  }
+
+  function clearDraft() {
+    draft = null;
+    offerDraft = false;
+    writeDraft(null);
+    renderDraft();
+  }
+
+  function storeDraft() {
+    if (locked) return;
+    const current = readInputs();
+    if (!validDraft(current)) return;
+    if (Object.keys(current).every(field => current[field] === baseline[field])) {
+      if (!offerDraft) clearDraft();
+      return;
+    }
+    draft = current;
+    offerDraft = false;
+    writeDraft(draft);
+    renderDraft();
+  }
+
+  function useTarget(mission, title) {
+    // Keep the previous unsaved inputs available after a different mission is opened.
+    offerDraft = Boolean(draft);
+    applyTarget(mission);
+    name.value = title;
+    baseline = readInputs();
+    renderDraft();
   }
 
   function makeRow(mission) {
@@ -85,8 +167,7 @@ export function createMissionControls({ readTarget, applyTarget, resetTarget }) 
         const item = await requestMission(endpoint + "/" + mission.id);
         if (locked || location.hash !== "#saved-missions") return;
         selectedId = item.id;
-        applyTarget(item);
-        name.value = item.name;
+        useTarget(item, item.name);
         show(feedback, "임무를 불러왔습니다.");
         location.hash = "mission";
       }, libraryFeedback);
@@ -96,6 +177,13 @@ export function createMissionControls({ readTarget, applyTarget, resetTarget }) 
     });
     row.append(copy, entry);
     if (!locked) {
+      const menu = document.createElement("details");
+      menu.className = "mission-item-menu";
+      const summary = document.createElement("summary");
+      summary.textContent = "더 보기";
+      summary.setAttribute("aria-label", mission.name + " 더 보기");
+      const options = document.createElement("div");
+      options.className = "mission-item-options";
       const duplicate = document.createElement("button");
       duplicate.type = "button";
       duplicate.textContent = "복제";
@@ -104,8 +192,7 @@ export function createMissionControls({ readTarget, applyTarget, resetTarget }) 
       duplicate.addEventListener("click", () => {
         if (!canEdit()) return;
         selectedId = null;
-        applyTarget(mission);
-        name.value = mission.name.slice(0, 76).replace(/[\uD800-\uDBFF]$/, "").trimEnd() + " 복사본";
+        useTarget(mission, mission.name.slice(0, 76).replace(/[\uD800-\uDBFF]$/, "").trimEnd() + " 복사본");
         show(feedback, "좌표와 고도를 복사했습니다. 이름을 확인하고 저장하세요.");
         render();
         location.hash = "mission";
@@ -122,7 +209,9 @@ export function createMissionControls({ readTarget, applyTarget, resetTarget }) 
         description.textContent = "‘" + mission.name + "’ 임무를 삭제할까요?";
         dialog.showModal();
       });
-      row.append(duplicate, remove);
+      options.append(duplicate, remove);
+      menu.append(summary, options);
+      row.append(menu);
     }
     return row;
   }
@@ -138,13 +227,17 @@ export function createMissionControls({ readTarget, applyTarget, resetTarget }) 
       : query ? "검색한 이름과 일치하는 임무가 없습니다." : "아직 저장된 임무가 없습니다.";
     byId("search-label").hidden = !missions.length;
     name.disabled = !canEdit();
-    save.disabled = !canEdit() || !name.value.trim();
+    updateSave();
     save.textContent = selectedId ? "변경 사항 저장" : "설정 저장";
+    const loaded = missions.find(item => item.id === selectedId);
+    editing.hidden = !loaded;
+    editing.textContent = loaded ? loaded.name + " 편집 중" : "";
     fresh.disabled = !canEdit();
     refreshReset();
     fresh.textContent = selectedId ? "새 임무 설정" : "입력 초기화";
     retry.disabled = pending;
     testLoad.disabled = !testMission || !canEdit();
+    renderDraft();
   }
 
   async function refreshList() {
@@ -176,14 +269,33 @@ export function createMissionControls({ readTarget, applyTarget, resetTarget }) 
   }
 
   name.addEventListener("input", () => {
-    save.disabled = !canEdit() || !name.value.trim();
+    updateSave();
     refreshReset();
+  });
+  form.addEventListener("input", storeDraft);
+  restore.addEventListener("click", () => {
+    if (!offerDraft || !draft || locked || pending) return;
+    const previous = draft;
+    offerDraft = false;
+    selectedId = null;
+    baseline = initialInputs;
+    applyTarget(previous);
+    name.value = previous.name;
+    show(feedback, "임시 입력을 불러왔습니다. 새 임무로 저장할 수 있습니다.", "success");
+    render();
+    (name.disabled ? inputs.north : name).focus();
+  });
+  dismiss.addEventListener("click", () => {
+    if (!offerDraft || locked) return;
+    clearDraft();
+    (name.disabled ? inputs.north : name).focus();
   });
   search.addEventListener("input", render);
   save.addEventListener("click", () => {
-    if (!canEdit() || !name.value.trim()) return;
+    if (!canEdit() || !targetValid || !name.value.trim()) return;
     const dataName = name.value.trim();
     const id = selectedId;
+    const submitted = readInputs();
     operate(async () => {
       const saved = await requestMission(id ? endpoint + "/" + id : endpoint, {
         method: id ? "PATCH" : "POST",
@@ -192,6 +304,9 @@ export function createMissionControls({ readTarget, applyTarget, resetTarget }) 
       selectedId = saved.id;
       missions = id ? missions.map((item) => item.id === saved.id ? saved : item) : [saved, ...missions];
       name.value = saved.name;
+      baseline = { ...submitted, name: saved.name };
+      clearDraft();
+      storeDraft();
       show(feedback, "임무를 저장했습니다.", "success");
     });
   });
@@ -200,6 +315,8 @@ export function createMissionControls({ readTarget, applyTarget, resetTarget }) 
     selectedId = null;
     name.value = "";
     resetTarget();
+    baseline = readInputs();
+    clearDraft();
     show(feedback);
     render();
     name.focus();
@@ -208,8 +325,7 @@ export function createMissionControls({ readTarget, applyTarget, resetTarget }) 
   testLoad.addEventListener("click", () => {
     if (!testMission || !canEdit()) return;
     selectedId = null;
-    applyTarget(testMission);
-    name.value = testMission.name;
+    useTarget(testMission, testMission.name);
     show(feedback, "시뮬레이션에 배치된 선박의 좌표를 불러왔습니다.");
     render();
     location.hash = "mission";
@@ -237,6 +353,20 @@ export function createMissionControls({ readTarget, applyTarget, resetTarget }) 
   operate(refreshList, libraryFeedback);
   return {
     refreshReset,
+    storeDraft,
+    clearDraft,
+    loadRunTarget(run) {
+      if (pending || locked) return false;
+      selectedId = null;
+      useTarget(run, "");
+      show(feedback, "실행 #" + run.id + "의 좌표와 고도를 불러왔습니다.", "success");
+      render();
+      return true;
+    },
+    setTargetValid(valid) {
+      targetValid = valid;
+      updateSave();
+    },
     setTestMission(preset) {
       const firstLoad = !testMission && preset;
       testMission = preset;

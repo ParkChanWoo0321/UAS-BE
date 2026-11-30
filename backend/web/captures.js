@@ -6,11 +6,18 @@ const section = byId("captures");
 const status = byId("capture-status");
 const gallery = byId("capture-list");
 const empty = byId("capture-empty");
-const preview = byId("capture-preview");
+const browser = byId("capture-browser");
 const photo = byId("capture-photo");
 const photoFrame = photo.closest(".capture-frame");
 const photoZoom = createCaptureZoom(photoFrame, photo);
 const photoError = byId("capture-photo-error");
+const photoLoading = byId("capture-photo-loading");
+const recordNavigation = byId("capture-record-navigation");
+const previousRecord = byId("capture-record-previous");
+const nextRecord = byId("capture-record-next");
+const recordPosition = byId("capture-record-position");
+const previousPage = byId("capture-previous");
+const nextPage = byId("capture-next");
 const allowMotion = window.matchMedia("(prefers-reduced-motion: no-preference)");
 const original = byId("capture-original");
 const watch = byId("capture-watch");
@@ -40,6 +47,7 @@ const date = new Intl.DateTimeFormat("ko-KR", {
   timeZone: "Asia/Seoul", dateStyle: "medium", timeStyle: "medium", hourCycle: "h23",
 });
 const measurement = new Intl.NumberFormat("ko-KR", { maximumFractionDigits: 1 });
+const count = new Intl.NumberFormat("ko-KR");
 const perPage = 4;
 let page = 0;
 let filters = new URLSearchParams();
@@ -49,6 +57,7 @@ let rendered = "";
 let records = [];
 let collectionEnabled;
 let selectedKey;
+let pageRequest;
 let editingKey;
 let changing = false;
 let collectionError = false;
@@ -78,6 +87,31 @@ function renderCollection() {
 
 function captureKey(item) {
   return item.run_id + "/" + item.id;
+}
+
+function recordIndex(key = selectedKey) {
+  return records.findIndex(item => captureKey(item) === key);
+}
+
+function revealSelected(focus) {
+  const choice = gallery.querySelector('[aria-pressed="true"]');
+  if (!choice) return;
+  if (focus) choice.focus({ preventScroll: true });
+  choice.scrollIntoView({ block: "nearest", inline: "nearest" });
+}
+
+function renderNavigation() {
+  const index = recordIndex();
+  const position = index < 0 ? 0 : page * perPage + index + 1;
+  const message = position ? count.format(position) + " / " + count.format(total) + "건" : "";
+  if (recordPosition.textContent !== message) recordPosition.textContent = message;
+  previousRecord.setAttribute("aria-disabled", String(Boolean(pageRequest || !position || position <= 1)));
+  nextRecord.setAttribute("aria-disabled", String(Boolean(pageRequest || !position || position >= total)));
+  const pages = Math.max(1, Math.ceil(total / perPage));
+  byId("capture-pagination").hidden = pages <= 1;
+  byId("capture-page").textContent = (page + 1) + " / " + pages;
+  previousPage.disabled = Boolean(pageRequest || page === 0);
+  nextPage.disabled = Boolean(pageRequest || page + 1 >= pages);
 }
 
 function renderTrainingLink(item) {
@@ -113,11 +147,13 @@ function showCapture(item) {
   if (photo.getAttribute("src") !== photoPath) {
     photo.classList.remove("is-unavailable", "is-revealing");
     photoError.hidden = true;
+    photoLoading.hidden = false;
     photoFrame.setAttribute("aria-busy", "true");
     photoZoom.reset();
     photo.src = photoPath;
     if (photo.complete && photo.currentSrc === photo.src) {
       photoFrame.removeAttribute("aria-busy");
+      photoLoading.hidden = true;
       photoZoom.refresh();
     }
   }
@@ -126,7 +162,7 @@ function showCapture(item) {
   captureTime.dateTime = item.captured_at;
   captureTime.textContent = date.format(new Date(item.captured_at));
   const run = byId("capture-run");
-  run.textContent = "#" + item.run_id;
+  run.textContent = "임무 #" + item.run_id + " · 지도에서 보기";
   run.href = "#run/" + item.run_id + "?capture=" + encodeURIComponent(item.id);
   byId("capture-detection").textContent = item.confidence > 0
     ? "YOLO · 신뢰도 " + measurement.format(item.confidence * 100) + "%"
@@ -136,9 +172,11 @@ function showCapture(item) {
   watch.hidden = !item.has_video;
   byId("capture-video-metadata").hidden = !item.has_video;
   byId("capture-video-name").textContent = item.video_name || "순찰 영상";
+  renderNavigation();
 }
 
 editName.addEventListener("click", () => {
+  if (pageRequest) return;
   const item = records.find(record => captureKey(record) === selectedKey);
   if (!item?.has_video || nameSubmit.disabled) return;
   editingKey = selectedKey;
@@ -185,7 +223,7 @@ nameForm.addEventListener("submit", async event => {
 
 train.addEventListener("click", async () => {
   const key = selectedKey;
-  if (!key || importing.has(key)) return;
+  if (!key || pageRequest || importing.has(key)) return;
   importing.add(key);
   train.disabled = true;
   trainLink.hidden = true;
@@ -227,28 +265,34 @@ function record(item) {
   const timestamp = element("time", stamp);
   timestamp.dateTime = item.captured_at;
   const label = item.training_sample ? item.training_sample.reviewed ? "라벨 완료" : "검토 대기" : "";
-  const detection = stamp + " · 선박 " + item.boats + "척 감지" + (label ? " · " + label : "");
-  choice.setAttribute("aria-label", item.video_name ? item.video_name + " · " + detection : detection);
-  choice.append(thumbnail);
-  if (item.video_name) {
-    const name = element("span", item.video_name);
-    name.className = "capture-choice-name";
-    name.title = item.video_name;
-    choice.append(name);
-  }
-  choice.append(timestamp);
+  const detection = "선박 " + item.boats + "척 감지";
+  const media = item.has_video ? "영상 있음" : "사진만";
+  const mission = "임무 #" + item.run_id;
+  const name = element("span", item.video_name || detection);
+  name.className = "capture-choice-name";
+  if (item.video_name) name.title = item.video_name;
+  const details = element("span", mission + " · " + media);
+  details.className = "capture-choice-meta";
+  const info = element("span");
+  info.className = "capture-choice-info";
+  info.append(name, timestamp, details);
   if (label) {
     const labelState = element("span", label);
     labelState.className = "capture-label-state";
-    choice.append(labelState);
+    info.append(labelState);
   }
-  choice.addEventListener("click", () => showCapture(item));
+  choice.setAttribute("aria-label", [item.video_name, detection, stamp, mission, media, label].filter(Boolean).join(" · "));
+  choice.append(thumbnail, info);
+  choice.addEventListener("click", () => {
+    if (!pageRequest) showCapture(item);
+  });
   row.append(choice);
   return row;
 }
 
 photo.addEventListener("load", () => {
   photoFrame.removeAttribute("aria-busy");
+  photoLoading.hidden = true;
   photo.classList.toggle("is-revealing", allowMotion.matches);
   photoZoom.refresh();
 });
@@ -257,49 +301,55 @@ photo.addEventListener("animationend", (event) => {
 });
 photo.addEventListener("error", () => {
   photoFrame.removeAttribute("aria-busy");
+  photoLoading.hidden = true;
   photo.classList.add("is-unavailable");
   photoError.hidden = false;
   photoZoom.reset();
 });
 watch.addEventListener("click", () => {
+  if (pageRequest) return;
   const item = records.find(record => captureKey(record) === selectedKey);
   if (item?.has_video) openCaptureVideo(item);
 });
 
-function renderRecords(items) {
+function renderRecords(items, request) {
   records = items;
   const key = JSON.stringify(items);
   if (key !== rendered) {
     const focusedKey = gallery.contains(document.activeElement) ? document.activeElement.dataset.key : undefined;
     gallery.replaceChildren(...items.map(record));
-    if (focusedKey) {
+    if (focusedKey && !request?.focus) {
       const replacement = [...gallery.querySelectorAll("button")].find((choice) => choice.dataset.key === focusedKey);
       replacement?.focus({ preventScroll: true });
     }
-    const item = items.find((item) => captureKey(item) === selectedKey) ?? items[0];
-    if (item) showCapture(item);
-    else selectedKey = undefined;
-    rendered = key;
   }
+  const item = request ? (request.last ? items.at(-1) : items[0])
+    : items.find((entry) => captureKey(entry) === selectedKey) ?? items[0];
+  if (!item) selectedKey = undefined;
+  else if (request || key !== rendered) showCapture(item);
+  rendered = key;
   const filtered = filters.size > 0;
   byId("capture-empty-title").textContent = filtered ? "조건에 맞는 촬영 기록이 없습니다" : "아직 촬영 기록이 없습니다";
   byId("capture-empty-note").textContent = filtered ? "촬영 날짜나 실행 번호를 바꿔 보세요." : "순찰 중 선박을 촬영하면 여기에 표시됩니다.";
+  byId("capture-list-total").textContent = (filtered ? "검색 " : "전체 ") + count.format(total) + "건";
   empty.hidden = Boolean(total);
-  preview.hidden = !items.length;
+  browser.hidden = !items.length;
+  renderNavigation();
+  if (request?.reveal) revealSelected(request.focus);
 }
 
-async function refresh() {
+async function refresh(request, requestedPage = request?.page ?? page) {
   if (section.hidden) {
     if (deleteDialog.open) deleteDialog.close();
     if (nameDialog.open) nameDialog.close();
     return;
   }
-  if (deleting) return;
+  if (deleting || (pageRequest && pageRequest !== request)) return;
   const sequence = ++revision;
   try {
     const query = new URLSearchParams(filters);
     query.set("limit", perPage);
-    query.set("offset", page * perPage);
+    query.set("offset", requestedPage * perPage);
     const response = await fetch("/api/captures?" + query, { cache: "no-store" });
     if (!response.ok) throw new Error("Could not load capture records");
     const result = await response.json();
@@ -310,17 +360,11 @@ async function refresh() {
     }
     total = result.total;
     const pages = Math.max(1, Math.ceil(total / perPage));
-    if (page >= pages) {
-      page = pages - 1;
-      return refresh();
-    }
-    renderRecords(result.items);
+    if (requestedPage >= pages) return refresh(request, pages - 1);
+    page = requestedPage;
+    renderRecords(result.items, request);
     status.classList.remove("error");
     if (status.textContent) status.textContent = "";
-    byId("capture-pagination").hidden = pages <= 1;
-    byId("capture-page").textContent = (page + 1) + " / " + pages;
-    byId("capture-previous").disabled = page === 0;
-    byId("capture-next").disabled = page + 1 >= pages;
   } catch {
     if (sequence === revision && !section.hidden) {
       empty.hidden = true;
@@ -332,7 +376,7 @@ async function refresh() {
 }
 
 removeButton.addEventListener("click", () => {
-  if (!selectedKey || deleting) return;
+  if (!selectedKey || deleting || pageRequest) return;
   deleteKey = selectedKey;
   deleteDialog.returnValue = "";
   byId("capture-delete-description").textContent =
@@ -408,23 +452,79 @@ toggle.addEventListener("click", async () => {
   }
 });
 
-byId("capture-previous").addEventListener("click", () => { if (page > 0) { page--; refresh(); } });
-byId("capture-next").addEventListener("click", () => { if ((page + 1) * perPage < total) { page++; refresh(); } });
+async function changePage(next, { last = false, reveal = false, focus = false } = {}) {
+  if (pageRequest || deleting || next < 0 || next * perPage >= total) return;
+  const request = { page: next, last, reveal, focus };
+  pageRequest = request;
+  status.classList.remove("error");
+  status.textContent = "촬영 목록을 불러오는 중입니다.";
+  renderNavigation();
+  try {
+    await refresh(request);
+  } finally {
+    if (pageRequest === request) {
+      pageRequest = undefined;
+      renderNavigation();
+    }
+  }
+}
+
+function moveRecord(direction, { from, focus = false } = {}) {
+  if (pageRequest || deleting) return;
+  const cursor = recordIndex(from);
+  if (cursor < 0) return;
+  const next = cursor + direction;
+  if (next >= 0 && next < records.length) {
+    showCapture(records[next]);
+    revealSelected(focus);
+    return;
+  }
+  changePage(page + direction, { last: direction < 0, reveal: true, focus });
+}
+
+previousPage.addEventListener("click", () => changePage(page - 1));
+nextPage.addEventListener("click", () => changePage(page + 1));
+previousRecord.addEventListener("click", () => moveRecord(-1));
+nextRecord.addEventListener("click", () => moveRecord(1));
+recordNavigation.addEventListener("keydown", (event) => {
+  if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
+  if (event.key !== "ArrowLeft" && event.key !== "ArrowRight") return;
+  event.preventDefault();
+  moveRecord(event.key === "ArrowLeft" ? -1 : 1);
+});
+gallery.addEventListener("keydown", (event) => {
+  const from = event.target.dataset.key;
+  if (!from || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
+  if (event.key !== "ArrowUp" && event.key !== "ArrowDown") return;
+  event.preventDefault();
+  moveRecord(event.key === "ArrowUp" ? -1 : 1, { from, focus: true });
+});
+
 function loadFilters() {
+  ++revision;
+  pageRequest = undefined;
   if (section.hidden) {
     refresh();
     return;
   }
   const query = new URLSearchParams(location.hash.split("?")[1] || "");
-  filters = new URLSearchParams();
+  const selectedFilters = new URLSearchParams();
   for (const name of ["date", "run_id"]) {
     const value = query.get(name);
-    if (value) filters.set(name, value);
+    if (value) selectedFilters.set(name, value);
   }
+  if (String(filters) !== String(selectedFilters) || !records.length) {
+    page = 0;
+    selectedKey = undefined;
+    rendered = "";
+    status.classList.remove("error");
+    status.textContent = "촬영 기록을 불러오는 중입니다.";
+    empty.hidden = browser.hidden = true;
+  }
+  filters = selectedFilters;
   filterDate.value = filters.get("date") || "";
   filterRun.value = filters.get("run_id") || "";
   clearFilter.disabled = !filters.size;
-  page = 0;
   refresh();
 }
 

@@ -6,9 +6,14 @@ import sqlite3
 import threading
 from contextlib import contextmanager
 from pathlib import Path
+from unicodedata import normalize
 from uuid import UUID
 
 LOG = logging.getLogger(__name__)
+
+
+def _search_filename(value):
+    return normalize("NFC", value).casefold()
 
 
 class SourceInUseError(Exception):
@@ -198,7 +203,7 @@ class TrainingData:
         item["boxes"] = json.loads(annotation) if annotation is not None else None
         return item
 
-    def samples(self, view, offset, limit, source_id=None):
+    def samples(self, view, offset, limit, source_id=None, *, q=""):
         filters = {
             "all": "1 = 1",
             "pending": "annotation IS NULL",
@@ -208,9 +213,19 @@ class TrainingData:
         conditions = filters[view]
         parameters = ()
         if source_id is not None:
-            conditions += " AND source_id = ?"
+            conditions += " AND sample.source_id = ?"
             parameters = (source_id,)
+        filename = _search_filename(q.strip())
+        if filename:
+            conditions += """
+                AND sample.source_id IN (
+                    SELECT id FROM source WHERE instr(search_filename(name), ?) > 0
+                )
+            """
+            parameters += (filename,)
         with self.connect() as db:
+            if filename:
+                db.create_function("search_filename", 1, _search_filename, deterministic=True)
             db.execute("BEGIN")
             stats = dict(db.execute("""
                 SELECT count(*) AS total, count(annotation) AS reviewed,
@@ -219,7 +234,7 @@ class TrainingData:
             """).fetchone())
             data = db.execute(f"""
                 SELECT sample.*, source.name, source.kind
-                FROM sample JOIN source ON source.id = source_id
+                FROM sample JOIN source ON source.id = sample.source_id
                 WHERE {conditions} ORDER BY sample.id LIMIT ? OFFSET ?
             """, (*parameters, limit, offset)).fetchall()
             count = db.execute(f"SELECT count(*) FROM sample WHERE {conditions}", parameters).fetchone()[0]

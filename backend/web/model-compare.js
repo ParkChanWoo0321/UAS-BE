@@ -1,7 +1,11 @@
 const byId = id => document.getElementById(id);
 const panel = byId("model-compare");
 const form = byId("model-compare-form");
+const runLabel = byId("model-compare-run");
 const sample = byId("model-compare-image");
+const preview = byId("model-compare-sample");
+const thumbnail = byId("model-compare-thumb");
+const filename = byId("model-compare-filename");
 const status = byId("model-compare-status");
 const results = byId("model-compare-results");
 const submit = form.querySelector("button");
@@ -12,6 +16,7 @@ let revision = 0;
 let route;
 let sameVideo;
 let comparisonSettings;
+const sampleMetadata = new Map();
 
 async function request(url, method = "GET") {
   const response = await fetch(url, {
@@ -34,12 +39,13 @@ export function closeCompare(focus = false) {
 }
 byId("model-compare-close").addEventListener("click", () => closeCompare(true));
 
-export async function openCompare(job, button) {
+export async function openCompare(job, button, trainingDate) {
   const ticket = ++revision;
   trigger = button;
   route = "/api/training/jobs/" + job.id + "/validation";
+  runLabel.textContent = trainingDate ? trainingDate + " 학습" : "";
   panel.hidden = false;
-  form.hidden = results.hidden = true;
+  form.hidden = results.hidden = preview.hidden = true;
   report("이 학습에 사용한 검증 이미지를 불러오는 중입니다.");
   byId("model-compare-title").focus();
   try {
@@ -51,8 +57,29 @@ export async function openCompare(job, button) {
     form.hidden = !data.ids.length;
     submit.disabled = sample.disabled = false;
     report(data.ids.length ? description() : "이 학습에 저장된 검증 이미지가 없습니다.");
+    showSamplePreview();
   } catch (error) {
     if (ticket === revision) report(error.message, true);
+  }
+}
+
+async function showSamplePreview() {
+  preview.hidden = !sample.value;
+  if (preview.hidden) return;
+  const id = sample.value;
+  const activeRoute = route;
+  const selected = sample.selectedOptions[0];
+  thumbnail.src = route + "/" + id + "/image";
+  filename.textContent = selected.textContent;
+  try {
+    const item = sampleMetadata.get(id) ?? await request("/api/training/samples/" + id);
+    sampleMetadata.set(id, item);
+    if (panel.hidden || route !== activeRoute || sample.value !== id) return;
+    const time = Number.isFinite(item.seconds) ? " · " + item.seconds.toLocaleString("ko-KR") + "초" : "";
+    selected.textContent = (sample.selectedIndex + 1) + ". " + item.name + time;
+    filename.textContent = item.name + time;
+  } catch {
+    // The validation copy remains viewable even if sample metadata is unavailable.
   }
 }
 
@@ -104,4 +131,5 @@ form.addEventListener("submit", async event => {
 sample.addEventListener("change", () => {
   results.hidden = true;
   report(description());
+  showSamplePreview();
 });

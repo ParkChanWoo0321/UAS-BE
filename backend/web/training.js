@@ -6,10 +6,15 @@ const supported = /\.(jpe?g|png|webp|bmp|tiff?|mp4|mov|m4v|avi|webm|mkv)$/i;
 let page = 0;
 let view = "all";
 const videoSource = byId("video-source");
+const filenameSearch = byId("dataset-search-input");
+const clearFilenameSearch = byId("dataset-clear-search");
+let filenameQuery = "";
 let samples = [];
 let selected = null;
 let total = 0;
-let positive = null;
+let datasetStats = null;
+let completedReviews = [];
+let openingReview = false;
 let boxes = [];
 let drawing = null;
 let saving = false;
@@ -21,6 +26,8 @@ let ready = null;
 let starting = false;
 let job = null;
 let model = null;
+let modelIdentityJob = null;
+let modelIdentityDate = null;
 let invalidatedModels = 0;
 let jobVersion = 0;
 let removing = false;
@@ -56,17 +63,22 @@ function isActive() {
 function updateStart() {
   const start = byId("start-training");
   const active = isActive() || starting;
-  start.disabled = !ready || active || uploading || removing || positive === null || positive < 2;
+  const positive = datasetStats?.positive;
+  const review = byId("review-pending");
+  review.hidden = !datasetStats || datasetStats.reviewed === datasetStats.total;
+  review.disabled = openingReview || uploading || removing;
+  start.disabled = !ready || active || uploading || removing || positive === undefined || positive < 2;
   start.textContent = active ? "학습 중" : model?.needs_retraining ? "남은 자료로 다시 학습" : "학습 시작";
   const requirement = byId("training-requirement");
   let message = "학습 자료와 실행 환경을 확인하는 중입니다.";
   if (active) message = "아래에서 학습 진행 상황을 확인할 수 있습니다.";
   else if (ready === false) message = "학습 도구와 기본 모델 설치 상태를 확인해 주세요.";
   else if (uploading || removing) message = "학습 자료를 처리하는 중입니다.";
-  else if (ready && positive !== null) {
+  else if (ready && datasetStats) {
+    const reviewed = datasetStats.reviewed.toLocaleString("ko-KR");
     message = positive < 2
       ? "선박 위치를 표시한 이미지가 " + (2 - positive) + "장 더 필요합니다."
-      : "선박 위치를 표시한 이미지 " + positive.toLocaleString("ko-KR") + "장이 준비됐습니다.";
+      : "검토 완료 " + reviewed + "장을 사용합니다. 선박이 없는 사진도 포함됩니다.";
   }
   if (requirement.textContent !== message) requirement.textContent = message;
 }
@@ -163,14 +175,21 @@ function itemName(item) {
 
 function renderSamples(hasData) {
   const grid = byId("sample-grid");
-  const empty = hasData ? "선택한 조건에 맞는 이미지가 없습니다." : "사진이나 영상을 추가해 주세요.";
-  byId("dataset-status").textContent = "";
+  const status = byId("dataset-status");
+  const summary = filenameQuery && total ? "검색 결과 " + total.toLocaleString("ko-KR") + "장" : "";
+  if (status.textContent !== summary) status.textContent = summary;
+  let empty = "사진이나 영상을 추가해 주세요.";
+  if (hasData) {
+    empty = filenameQuery
+      ? "검색한 파일 이름과 필터에 맞는 이미지가 없습니다."
+      : "선택한 조건에 맞는 이미지가 없습니다.";
+  }
   byId("dataset-empty").hidden = total > 0;
   byId("sample-table").hidden = total === 0;
   byId("dataset-empty-message").textContent = total ? "" : empty;
   grid.replaceChildren(...samples.map(item => {
     const name = itemName(item);
-    const row = element("tr");
+    const row = element("tr", undefined, filenameQuery ? "dataset-result-enter" : undefined);
     const image = element("img");
     image.src = imageUrl(item, true);
     image.alt = "";
@@ -191,7 +210,10 @@ function renderSamples(hasData) {
     const open = element("button", action, "sample-open");
     open.type = "button";
     open.setAttribute("aria-label", action + " · " + name);
-    open.addEventListener("click", () => selectSample(item, true));
+    open.addEventListener("click", () => {
+      completedReviews = [];
+      selectSample(item, true);
+    });
     row.insertCell().append(open);
     return row;
   }));
@@ -203,12 +225,32 @@ function renderSamples(hasData) {
     + " / " + total.toLocaleString("ko-KR") + "장";
 }
 
+function readSamples(offset, limit = pageSize) {
+  const query = new URLSearchParams({ view, offset, limit });
+  if (videoSource.value) query.set("source", videoSource.value);
+  if (filenameQuery) query.set("q", filenameQuery);
+  return request("/samples?" + query);
+}
+
+function syncFilenameSearch(value) {
+  filenameQuery = filenameSearch.value = value.trim();
+  clearFilenameSearch.disabled = !filenameQuery;
+}
+
+function loadFilteredSamples() {
+  page = 0;
+  completedReviews = [];
+  byId("dataset-status").textContent = "학습 자료를 불러오는 중입니다.";
+  byId("dataset-empty").hidden = true;
+  byId("sample-table").hidden = true;
+  byId("pagination").hidden = true;
+  return loadSamples();
+}
+
 async function loadSamples() {
   const version = ++listVersion;
   try {
-    const query = new URLSearchParams({ view, offset: page * pageSize, limit: pageSize });
-    if (videoSource.value) query.set("source", videoSource.value);
-    const result = await request("/samples?" + query);
+    const result = await readSamples(page * pageSize);
     if (version !== listVersion) return false;
     if (page > 0 && page * pageSize >= result.count) {
       page = Math.max(0, Math.ceil(result.count / pageSize) - 1);
@@ -216,11 +258,12 @@ async function loadSamples() {
     }
     samples = result.items;
     total = result.count;
-    positive = result.stats.positive;
-    byId("count-all").textContent = result.stats.total.toLocaleString("ko-KR");
-    byId("count-pending").textContent = (result.stats.total - result.stats.reviewed).toLocaleString("ko-KR");
-    byId("count-positive").textContent = positive.toLocaleString("ko-KR");
+    datasetStats = result.stats;
+    byId("count-reviewed").textContent = datasetStats.reviewed.toLocaleString("ko-KR");
+    byId("count-pending").textContent = (datasetStats.total - datasetStats.reviewed).toLocaleString("ko-KR");
+    byId("count-positive").textContent = datasetStats.positive.toLocaleString("ko-KR");
     byId("dataset-controls").hidden = !result.stats.total;
+    if (!result.stats.total && filenameQuery) syncFilenameSearch("");
     renderSamples(Boolean(result.stats.total));
     updateStart();
     return true;
@@ -251,9 +294,26 @@ async function refreshDataset() {
 const editor = byId("editor");
 const image = byId("label-image");
 const layer = byId("box-layer");
+const labelViewport = byId("label-viewport");
+const labelStage = byId("label-stage");
+const labelScales = [1, 1.5, 2, 3];
+const labelMotion = window.matchMedia("(prefers-reduced-motion: no-preference)");
 const sourceDialog = byId("source-delete-dialog");
 const exitDialog = byId("label-exit-dialog");
 let exitDestination;
+let labelScale = 0;
+let nextImageLoad;
+let labelArrival;
+
+function cancelLabelArrival() {
+  nextImageLoad = undefined;
+  labelArrival?.cancel();
+  labelArrival = undefined;
+}
+
+labelMotion.addEventListener("change", () => {
+  if (!labelMotion.matches) labelArrival?.cancel();
+});
 
 function datasetFeedback(message, isError = false) {
   const feedback = byId("dataset-feedback");
@@ -262,10 +322,13 @@ function datasetFeedback(message, isError = false) {
 }
 
 function clearEditor() {
+  cancelLabelArrival();
   delete editor.dataset.sample;
   selected = drawing = null;
   boxes = [];
   image.removeAttribute("src");
+  labelStage.style.removeProperty("width");
+  byId("label-position").textContent = "";
 }
 
 function hasDraft() {
@@ -327,14 +390,31 @@ function renderBoxes() {
   layer.replaceChildren(...boxes.map(box => makeShape(box, false)));
   if (drawing?.box) layer.append(makeShape(drawing.box, true));
   const locked = editorBusy();
-  byId("save-labels").disabled = locked || !boxes.length;
-  byId("save-negative").disabled = locked || !!boxes.length;
+  const position = samplePosition();
+  const hasNext = position !== null && position + 1 < sequenceTotal();
+  const save = byId("save-labels");
+  const negative = byId("save-negative");
+  save.disabled = locked || !!drawing || !boxes.length;
+  negative.disabled = locked || !!drawing || !!boxes.length;
+  save.textContent = hasNext ? "저장하고 다음" : "라벨 저장";
+  negative.textContent = hasNext ? "선박 없음으로 저장하고 다음" : "선박 없음으로 저장";
+  byId("previous-label-image").disabled = locked || !!drawing || position === null || position === 0;
+  byId("next-label-image").disabled = locked || !!drawing || !hasNext;
+  byId("label-zoom-out").disabled = locked || !!drawing || !labelScale;
+  byId("label-zoom-reset").disabled = locked || !!drawing || !labelScale;
+  byId("label-zoom-in").disabled = locked || !!drawing || labelScale === labelScales.length - 1;
   byId("delete-source").disabled = locked;
   byId("close-editor").disabled = locked;
 }
 
 function renderEditor() {
   renderBoxes();
+  const position = samplePosition();
+  const reviewState = selected?.boxes === null ? "검토 대기" : "검토 완료";
+  const progress = position === null ? reviewState : (position + 1).toLocaleString("ko-KR")
+    + " / " + sequenceTotal().toLocaleString("ko-KR") + " · " + reviewState;
+  const positionLabel = byId("label-position");
+  if (selected && positionLabel.textContent !== progress) positionLabel.textContent = progress;
   const list = byId("box-list");
   byId("box-count").textContent = "표시한 선박 " + boxes.length + "척";
   layer.parentElement.querySelectorAll(".label-tag").forEach(tag => tag.remove());
@@ -363,15 +443,99 @@ function renderEditor() {
 
 function selectSample(item, open = false) {
   if (editorBusy()) return;
+  cancelLabelArrival();
   selected = item;
   drawing = null;
   boxes = (item.boxes || []).slice();
+  labelScale = 0;
+  byId("label-zoom-reset").textContent = "100%";
+  labelStage.style.removeProperty("width");
   image.src = imageUrl(item);
+  labelViewport.scrollTo(0, 0);
   byId("editor-file").textContent = itemName(item);
   byId("delete-source").textContent = item.kind === "video" ? "원본 영상 삭제" : "원본 사진 삭제";
   showLabelStatus("");
   editor.dataset.sample = item.id;
   if (open) location.hash = "training-label";
+  renderEditor();
+}
+
+async function showSavedNextImage() {
+  const pending = Symbol();
+  nextImageLoad = pending;
+  showLabelStatus("라벨을 저장했습니다. 다음 이미지를 불러오는 중입니다.", "success");
+  try {
+    await image.decode();
+  } catch {
+    if (nextImageLoad === pending && !editor.hidden) {
+      nextImageLoad = undefined;
+      showLabelStatus("라벨을 저장했습니다. 다음 이미지를 불러오지 못했습니다.", "warning");
+    }
+    return;
+  }
+  if (nextImageLoad !== pending || editor.hidden) return;
+  nextImageLoad = undefined;
+  fitLabelImage();
+  renderEditor();
+  showLabelStatus("라벨을 저장했습니다. 다음 이미지가 열렸습니다.", "success");
+  if (labelMotion.matches) {
+    labelArrival = labelStage.animate([{ opacity: .52 }, { opacity: 1 }], {
+      duration: 180, easing: "ease-out", fill: "backwards",
+    });
+  }
+}
+
+function samplePosition() {
+  const index = samples.findIndex(item => item.id === selected?.id);
+  const saved = view === "pending" ? completedReviews : [];
+  if (index < 0) return saved.find(entry => entry.item.id === selected?.id)?.position ?? null;
+  const before = saved.filter(entry => entry.item.id < selected.id).length;
+  return page * pageSize + index + before;
+}
+
+function sequenceTotal() {
+  return total + (view === "pending" ? completedReviews.length : 0);
+}
+
+async function sampleAt(position) {
+  if (position < 0 || position >= sequenceTotal()) return null;
+  if (view === "pending") {
+    const saved = completedReviews.find(entry => entry.position === position);
+    if (saved) return saved.item;
+    position -= completedReviews.filter(entry => entry.position < position).length;
+  }
+  const previousPage = page;
+  const nextPage = Math.floor(position / pageSize);
+  if (nextPage !== page) {
+    page = nextPage;
+    if (!await loadSamples()) {
+      page = previousPage;
+      return null;
+    }
+  }
+  return samples[position - page * pageSize] || null;
+}
+
+function fitLabelImage() {
+  if (!image.naturalWidth || editor.hidden) return;
+  const ratio = image.naturalWidth / image.naturalHeight;
+  const width = Math.min(image.naturalWidth, labelViewport.offsetWidth, labelViewport.offsetHeight * ratio);
+  labelStage.style.width = Math.floor(width * labelScales[labelScale]) + "px";
+}
+
+function changeLabelScale(step) {
+  if (!selected || editorBusy() || drawing || !image.naturalWidth) return;
+  const previous = labelStage.getBoundingClientRect();
+  const frame = labelViewport.getBoundingClientRect();
+  if (!previous.width) return;
+  const centerX = (frame.left + labelViewport.clientWidth / 2 - previous.left) / previous.width;
+  const centerY = (frame.top + labelViewport.clientHeight / 2 - previous.top) / previous.height;
+  labelScale = step === 0 ? 0 : Math.min(labelScales.length - 1, Math.max(0, labelScale + step));
+  fitLabelImage();
+  const scaled = labelStage.getBoundingClientRect();
+  labelViewport.scrollBy(scaled.left + centerX * scaled.width - frame.left - labelViewport.clientWidth / 2,
+    scaled.top + centerY * scaled.height - frame.top - labelViewport.clientHeight / 2);
+  byId("label-zoom-reset").textContent = Math.round(labelScales[labelScale] * 100) + "%";
   renderEditor();
 }
 
@@ -393,8 +557,8 @@ function updateDrawing(event) {
   };
 }
 
-image.addEventListener("load", renderEditor);
-new ResizeObserver(() => { if (!editor.hidden && boxes.length) renderEditor(); }).observe(image);
+image.addEventListener("load", () => { fitLabelImage(); renderEditor(); });
+new ResizeObserver(() => { if (!editor.hidden) fitLabelImage(); }).observe(labelViewport);
 
 layer.addEventListener("pointerdown", event => {
   if (!selected || editorBusy() || drawing || event.button !== 0 || !image.complete || !image.naturalWidth) return;
@@ -428,11 +592,11 @@ layer.addEventListener("pointercancel", event => {
 
 async function saveLabels(data, { advance = true } = {}) {
   if (!selected || editorBusy()) return false;
+  cancelLabelArrival();
   const item = selected;
-  const previous = samples.findIndex(sample => sample.id === item.id);
-  const oldPage = page;
-  const oldView = view;
-  const oldSource = videoSource.value;
+  const previous = samplePosition();
+  const wasPending = view === "pending" && item.boxes === null;
+  const leavingList = (view === "positive" && !data.length) || (view === "negative" && data.length);
   saving = true;
   renderEditor();
   showLabelStatus("라벨을 저장하는 중입니다.");
@@ -440,17 +604,18 @@ async function saveLabels(data, { advance = true } = {}) {
     const saved = await request("/samples/" + item.id + "/annotation", "PUT", { boxes: data });
     item.boxes = saved.boxes;
     if (selected === item) boxes = (saved.boxes || []).slice();
-    let next;
-    if (await loadSamples() && advance && oldView === view && oldSource === videoSource.value && previous >= 0 && page === oldPage) {
-      next = view === "pending" ? samples[previous] : samples.find(sample => sample.id > item.id);
-      if (!next && (page + 1) * pageSize < total) {
-        page++;
-        if (await loadSamples()) next = samples[0];
-      }
+    const loaded = await loadSamples();
+    let next = null;
+    if (loaded && previous !== null) {
+      if (wasPending) completedReviews.push({ item, position: previous });
+      if (advance) next = await sampleAt(previous + (leavingList ? 0 : 1));
     }
     saving = false;
-    if (next) selectSample(next);
-    showLabelStatus(next ? "라벨을 저장했습니다. 다음 이미지가 열렸습니다." : "라벨을 저장했습니다.", "success");
+    if (next) {
+      selectSample(next);
+      byId("editor-title").focus({ preventScroll: true });
+      showSavedNextImage();
+    } else showLabelStatus("라벨을 저장했습니다.", "success");
     return true;
   } catch (error) {
     showLabelStatus(error.message, "error");
@@ -461,41 +626,23 @@ async function saveLabels(data, { advance = true } = {}) {
   }
 }
 
-async function nextSample() {
+async function moveSample(direction) {
   if (!selected || drawing || editorBusy()) return;
   if (hasDraft()) {
-    showLabelStatus("표시를 저장한 뒤 다음 이미지로 이동하세요.", "warning");
+    showLabelStatus("표시를 저장한 뒤 다른 이미지로 이동하세요.", "warning");
     return;
   }
 
-  const current = selected;
-  const index = samples.findIndex(item => item.id === current.id);
-  if (index < 0) {
-    showLabelStatus("목록으로 돌아가 다음 이미지를 선택하세요.");
-    return;
-  }
-  const next = index >= 0 ? samples[index + 1] : null;
-  if (next) {
-    selectSample(next);
-    return;
-  }
-  if ((page + 1) * pageSize >= total) {
-    showLabelStatus("마지막 이미지입니다.");
-    return;
-  }
-
-  const previousPage = page;
+  const position = samplePosition();
+  if (position === null || position + direction < 0 || position + direction >= sequenceTotal()) return;
   openingNext = true;
-  page++;
   renderEditor();
-  const loaded = await loadSamples();
+  const next = await sampleAt(position + direction);
   openingNext = false;
-  if (!loaded) page = previousPage;
-  if (selected === current && !editor.hidden && document.body.dataset.view === "training") {
-    const first = loaded && samples[0];
-    if (first && first.id !== current.id) selectSample(first);
-    else showLabelStatus(loaded ? "다음 이미지가 없습니다." : "다음 이미지를 불러오지 못했습니다.", loaded ? "" : "error");
-  }
+  if (next && !editor.hidden) {
+    selectSample(next);
+    byId("editor-title").focus({ preventScroll: true });
+  } else showLabelStatus("이미지를 불러오지 못했습니다.", "error");
   renderEditor();
 }
 
@@ -505,6 +652,7 @@ async function deleteSource(item) {
   updateStart();
   datasetFeedback("");
   try {
+    const previousModel = model?.kind;
     const result = await request("/media/" + item.source_id, "DELETE");
     if (selected?.source_id === item.source_id) {
       clearEditor();
@@ -514,8 +662,9 @@ async function deleteSource(item) {
       ? "영상과 추출한 이미지를 삭제했습니다." : "사진을 삭제했습니다."];
     if (result.invalidated_models) messages.push("모델 " + result.invalidated_models + "개는 재학습이 필요합니다.");
     if (result.cleanup_pending) messages.push("저장 파일 정리를 다시 시도합니다.");
-    datasetFeedback(messages.join(" "));
     await Promise.all([refreshDataset(), refreshJob()]);
+    if (previousModel === "trained" && model?.kind === "base") messages.push("다음 순찰에 기본 모델을 사용합니다.");
+    datasetFeedback(messages.join(" "));
   } catch (error) {
     if (selected) showLabelStatus(error.message, "error");
     else datasetFeedback(error.message, true);
@@ -528,16 +677,55 @@ async function deleteSource(item) {
   }
 }
 
+const modelDateFormat = new Intl.DateTimeFormat("ko-KR", { timeZone: "Asia/Seoul", dateStyle: "medium", timeStyle: "short" });
+
+function showModelIdentity(jobId, createdAt) {
+  const identity = byId("model-identity");
+  identity.hidden = !jobId;
+  if (!jobId) return;
+  const date = new Date((createdAt || "").replace(" ", "T") + "Z");
+  identity.textContent = Number.isFinite(date.getTime())
+    ? modelDateFormat.format(date) + " 학습 · #" + jobId.slice(0, 8)
+    : "학습 #" + jobId.slice(0, 8);
+}
+
+async function loadModelIdentity(jobId) {
+  try {
+    let offset = 0;
+    while (model?.job_id === jobId) {
+      const history = await request("/jobs?limit=50&offset=" + offset);
+      if (model?.job_id !== jobId) return;
+      const match = history.items.find(item => item.id === jobId);
+      if (match) {
+        modelIdentityDate = match.created_at;
+        showModelIdentity(jobId, modelIdentityDate);
+        return;
+      }
+      offset += history.items.length;
+      if (offset >= history.total || !history.items.length) return;
+    }
+  } catch {
+    // The job ID still identifies the model if its date is unavailable.
+  }
+}
+
 function renderModel() {
   byId("current-model").hidden = !model;
   if (!model) return;
   const trained = model.kind === "trained";
-  byId("model-name").textContent = (trained ? "학습 모델 · " : "기본 모델 · ") + model.filename;
+  byId("model-name").textContent = (trained ? "학습 모델" : "기본 모델") + " · " + model.filename;
+  const jobId = trained ? model.job_id : null;
+  if (modelIdentityJob !== jobId) {
+    modelIdentityJob = jobId;
+    modelIdentityDate = job?.id === jobId ? job.created_at : null;
+    if (jobId && !modelIdentityDate) loadModelIdentity(jobId);
+  }
+  showModelIdentity(jobId, modelIdentityDate);
   const tag = byId("model-tag");
   tag.textContent = "재학습 필요";
   tag.hidden = !model.needs_retraining;
   tag.classList.add("warning");
-  byId("model-notice").textContent = model.needs_retraining ? "현재 기본 모델을 사용 중입니다. 남은 자료로 다시 학습할 수 있습니다."
+  byId("model-notice").textContent = model.needs_retraining ? "다음 순찰에 기본 모델을 사용합니다. 남은 자료로 다시 학습할 수 있습니다."
     : invalidatedModels ? "이전 학습 결과 " + invalidatedModels + "개는 재학습이 필요합니다." : "";
   const download = byId("weights-download");
   download.hidden = !model.available;
@@ -559,6 +747,9 @@ function renderJob() {
   const done = job?.status === "completed";
   const stale = job?.status === "needs_retraining";
   renderModel();
+  const compare = byId("recent-model-compare");
+  compare.hidden = !done;
+  if (done) compare.href = "#training-history?compare=" + encodeURIComponent(job.id);
   byId("artifacts").hidden = !job || job.status === "queued";
   for (const [id, kind] of [["report-download", "report"], ["log-download", "log"]]) {
     const link = byId(id);
@@ -648,6 +839,22 @@ for (const id of ["files", "folder"]) {
 }
 byId("folder-picker").hidden = !("webkitdirectory" in byId("folder"));
 byId("retry-upload").addEventListener("click", () => uploadBatch(failures.map(entry => entry.file)));
+byId("review-pending").addEventListener("click", async () => {
+  if (openingReview || uploading || removing) return;
+  const destination = location.hash;
+  openingReview = true;
+  view = byId("sample-filter").value = "pending";
+  videoSource.value = "";
+  syncFilenameSearch("");
+  updateStart();
+  try {
+    const loaded = await loadFilteredSamples();
+    if (loaded && samples.length && location.hash === destination) selectSample(samples[0], true);
+  } finally {
+    openingReview = false;
+    updateStart();
+  }
+});
 const drop = byId("drop-zone");
 drop.addEventListener("dragover", event => {
   event.preventDefault();
@@ -672,7 +879,8 @@ byId("delete-source").addEventListener("click", () => {
   const name = "‘" + selected.name + "’";
   byId("source-delete-description").textContent = (selected.kind === "video"
     ? name + " 영상과 여기서 추출한 이미지 및 라벨을 삭제합니다."
-    : name + " 사진과 라벨을 삭제합니다.") + " 이 자료를 사용한 모델은 다시 학습해야 합니다.";
+    : name + " 사진과 라벨을 삭제합니다.") + " 이 자료를 사용한 모델은 다시 학습해야 합니다."
+    + (model?.kind === "base" ? "" : " 다음 순찰에 사용할 모델이 영향을 받으면 기본 모델로 돌아갑니다.");
   sourceDialog.showModal();
 });
 sourceDialog.addEventListener("close", () => {
@@ -682,13 +890,18 @@ sourceDialog.addEventListener("close", () => {
 });
 byId("save-labels").addEventListener("click", () => saveLabels(boxes));
 byId("save-negative").addEventListener("click", () => saveLabels([]));
+byId("previous-label-image").addEventListener("click", () => moveSample(-1));
+byId("next-label-image").addEventListener("click", () => moveSample(1));
+byId("label-zoom-out").addEventListener("click", () => changeLabelScale(-1));
+byId("label-zoom-reset").addEventListener("click", () => changeLabelScale(0));
+byId("label-zoom-in").addEventListener("click", () => changeLabelScale(1));
 document.addEventListener("keydown", event => {
   if (editor.hidden || document.body.dataset.view !== "training" || !selected || event.defaultPrevented
     || event.repeat || event.isComposing || event.altKey || event.ctrlKey || event.metaKey
     || document.querySelector("dialog[open]") || event.target.closest?.("input, textarea, select, [contenteditable]")) return;
-  if (event.key === "ArrowRight") {
+  if (["ArrowLeft", "ArrowRight"].includes(event.key) && event.target !== labelViewport) {
     event.preventDefault();
-    nextSample();
+    moveSample(event.key === "ArrowLeft" ? -1 : 1);
     return;
   }
   const key = event.code || event.key;
@@ -699,31 +912,80 @@ document.addEventListener("keydown", event => {
     button.click();
   }
 });
-byId("sample-filter").addEventListener("change", event => {
-  page = 0;
-  view = event.currentTarget.value;
-  loadSamples();
+byId("dataset-search-form").addEventListener("submit", event => {
+  event.preventDefault();
+  syncFilenameSearch(filenameSearch.value);
+  loadFilteredSamples();
 });
-videoSource.addEventListener("change", () => { page = 0; loadSamples(); });
+filenameSearch.addEventListener("input", () => {
+  clearFilenameSearch.disabled = !filenameQuery && !filenameSearch.value;
+});
+filenameSearch.addEventListener("keydown", event => {
+  if (event.key !== "Escape" || event.isComposing || clearFilenameSearch.disabled) return;
+  event.preventDefault();
+  clearFilenameSearch.click();
+});
+clearFilenameSearch.addEventListener("click", () => {
+  filenameSearch.focus();
+  const hadQuery = Boolean(filenameQuery);
+  syncFilenameSearch("");
+  if (hadQuery) loadFilteredSamples();
+});
+byId("sample-filter").addEventListener("change", event => {
+  view = event.currentTarget.value;
+  loadFilteredSamples();
+});
+videoSource.addEventListener("change", loadFilteredSamples);
 byId("prev-page").addEventListener("click", () => { if (page > 0) { page--; loadSamples(); } });
 byId("next-page").addEventListener("click", () => { if ((page + 1) * pageSize < total) { page++; loadSamples(); } });
+
+async function locateSample(id, destination) {
+  if (samples.some(item => item.id === id)) return;
+  const version = listVersion;
+  let first = 0;
+  let end = total;
+  // The list is ordered by ID. Locate the page without downloading all its images.
+  while (first < end && version === listVersion && location.hash === destination) {
+    const middle = first + Math.floor((end - first) / 2);
+    const { items: [item] } = await readSamples(middle, 1);
+    if (version !== listVersion || location.hash !== destination) return;
+    if (item?.id === id) {
+      page = Math.floor(middle / pageSize);
+      await loadSamples();
+      return;
+    }
+    if (item && item.id < id) first = middle + 1;
+    else end = middle;
+  }
+}
 
 async function openDataset() {
   const destination = location.hash;
   const [route, search] = destination.slice(1).split("?", 2);
   if (route !== "training" && route !== "training-model") return;
   const params = new URLSearchParams(search);
+  const sample = params.get("sample");
+  const linked = sample && /^[1-9][0-9]{0,18}$/.test(sample);
   if (params.get("view") === "pending") {
     view = byId("sample-filter").value = "pending";
     videoSource.value = "";
+    syncFilenameSearch("");
+    page = 0;
+  } else if (linked) {
+    view = byId("sample-filter").value = "all";
+    videoSource.value = "";
+    syncFilenameSearch("");
     page = 0;
   }
-  refreshDataset();
-  const sample = params.get("sample");
-  if (!sample || !/^[1-9][0-9]{0,18}$/.test(sample)) return;
+  const dataset = refreshDataset();
+  if (!linked) return;
   try {
-    const item = await request("/samples/" + sample);
-    if (location.hash === destination) selectSample(item, true);
+    const [item, loaded] = await Promise.all([request("/samples/" + sample), dataset]);
+    if (loaded && location.hash === destination) await locateSample(item.id, destination).catch(() => {});
+    if (location.hash === destination) {
+      completedReviews = [];
+      selectSample(item, true);
+    }
   } catch (error) {
     if (location.hash === destination) datasetFeedback(error.message, true);
   }

@@ -281,8 +281,8 @@ def create_training_router(require_write_access, service=None, *, captures=None)
     @router.get("/samples")
     def samples(view: Literal["all", "pending", "positive", "negative"] = "all",
                 offset: Annotated[int, Query(ge=0)] = 0, limit: Annotated[int, Query(ge=1, le=100)] = 24,
-                source: UUID | None = None):
-        return store.samples(view, offset, limit, source.hex if source else None)
+                source: UUID | None = None, q: Annotated[str, Query(max_length=120)] = ""):
+        return store.samples(view, offset, limit, source.hex if source else None, q=q)
 
     @router.get("/sources/videos")
     def videos():
