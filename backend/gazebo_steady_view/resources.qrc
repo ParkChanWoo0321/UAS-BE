@@ -1,0 +1,5 @@
+<RCC>
+  <qresource prefix="/MaritimeSteadyView">
+    <file>MaritimeSteadyView.qml</file>
+  </qresource>
+</RCC>

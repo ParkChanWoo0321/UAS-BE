@@ -2,6 +2,7 @@ import asyncio
 from contextlib import asynccontextmanager
 from datetime import date
 import logging
+import json
 from pathlib import Path
 from typing import Annotated
 
@@ -16,7 +17,7 @@ from starlette.middleware.trustedhost import TrustedHostMiddleware
 from .capture_routes import create_capture_router
 from .capture_store import CaptureStore
 from .database import Database, korean_day
-from .live_camera import preview_events
+from .live_camera import preview_events, preview_stream
 from .mission_area import CAPTURE_TEST_MISSION, TARGET_AREA, target_in_area
 from .mission_routes import create_mission_router
 from .mission_storage import MissionStore
@@ -159,6 +160,29 @@ def create_app(simulator=None, *, capture_directory=None):
             preview_events(sim, run_id), media_type="text/event-stream",
             headers={"Cache-Control": "no-store"},
         )
+
+    @api.get("/api/runs/{run_id}/camera/stream")
+    def live_camera_binary(run_id: Annotated[int, PathParam(gt=0, le=2**64 - 1)]):
+        return StreamingResponse(
+            preview_stream(sim, run_id), media_type="application/octet-stream", headers={"Cache-Control": "no-store"},
+        )
+
+    @api.get("/api/runs/{run_id}/position")
+    def live_position(run_id: Annotated[int, PathParam(gt=0, le=2**64 - 1)]):
+        async def updates():
+            previous = None
+            yield b": position\n\n"
+            while True:
+                active, position = sim.map_position(run_id)
+                if not active:
+                    yield b"event: ended\ndata: ended\n\n"
+                    return
+                if position and position["sample"] != previous:
+                    previous = position["sample"]
+                    yield f"data: {json.dumps(position, separators=(',', ':'))}\n\n".encode("ascii")
+                await asyncio.sleep(0.035)
+
+        return StreamingResponse(updates(), media_type="text/event-stream", headers={"Cache-Control": "no-store"})
 
     @api.post("/api/runs/{run_id}/return", status_code=202, dependencies=[Depends(same_origin_control)])
     def return_to_launch(run_id: int):

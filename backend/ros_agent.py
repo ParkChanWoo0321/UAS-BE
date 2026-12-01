@@ -16,6 +16,7 @@ from px4_msgs.msg import VehicleCommandAck, VehicleLocalPosition, VehicleStatus
 from rclpy.parameter import Parameter
 from rclpy.qos import qos_profile_sensor_data
 
+from patrol_gimbal import AIM_INTERVAL, PatrolGimbal
 from sim_runtime import CAMERA_TRIGGER_TOPIC, WORLD
 
 STATUS_TOPIC = "/fmu/out/vehicle_status"
@@ -35,6 +36,7 @@ TAKEOFF_HEIGHT = 35
 DEFAULT_LOITER_RADIUS = 80
 ARM_SAMPLE_TIMEOUT = 2.5
 ARM_STABILITY_SECONDS = 5
+DISPLAY_POSITION_INTERVAL = 0.1
 
 
 def emit(kind, **fields):
@@ -72,25 +74,6 @@ def global_target(position, north, east):
     return math.degrees(target_lat), math.degrees(math.remainder(target_lon, 2 * math.pi))
 
 
-class Patrol:
-    def __init__(self):
-        self.bearing = None
-        self.sweep = 0.0
-        self.completed = False
-
-    def update(self, north, east):
-        heading = math.atan2(east, north)
-        if self.bearing is not None:
-            turn = math.remainder(heading - self.bearing, 2 * math.pi)
-            if abs(turn) < math.pi / 3:
-                self.sweep += turn
-        self.bearing = heading
-        self.completed |= abs(self.sweep) >= 2 * math.pi
-
-    def pause(self):
-        self.bearing = None
-
-
 class Flight:
     def __init__(self, node, args):
         self.node = node
@@ -104,13 +87,11 @@ class Flight:
         self.stage = "observe" if args.observe else "waiting"
         self.sent_at = 0.0
         self.failure = None
-        self.patrol = Patrol()
         self.rtl_requested = False
         self.rtl_entered = False
         self.rtl_sent_at = 0.0
         self.rtl_ack = None
         self.return_response = False
-        self.auto_return_sent = False
         self.message = None
         self.command = node.create_publisher(VehicleCommand, COMMAND_TOPIC, 10)
         for kind, topic, callback in (
@@ -130,6 +111,19 @@ class Flight:
     def _read(self, key, timeout):
         sample = self.data.get(key)
         return sample[0] if sample and time.monotonic() - sample[1] < timeout else None
+
+    def display_position(self, previous):
+        position = self._valid_position(self._read("position", 0.6))
+        if position is None or position.timestamp == previous:
+            return None
+        return {
+            "sample": position.timestamp, "time": time.time_ns() // 1_000_000,
+            "north": round(position.x, 2), "east": round(position.y, 2),
+            "altitude": round(self.home[2] - position.z, 2) if self.home else None,
+            "home_distance": round(math.hypot(position.x - self.home[0], position.y - self.home[1]), 2)
+            if self.home else None,
+            "target_distance": round(math.hypot(position.x - self.args.north, position.y - self.args.east), 2),
+        }
 
     def _isolated(self):
         return (
@@ -174,10 +168,10 @@ class Flight:
         }:
             self.failure = f"PX4가 비행 명령을 거절했어요. 명령 {ack.command} · 응답 {result}."
 
-    def request_return(self, *, automatic=False):
+    def request_return(self):
         status = self._read("status", STATUS_TIMEOUT)
         position = self._valid_position(self._read("position", POSITION_TIMEOUT))
-        self.return_response = not automatic
+        self.return_response = True
         if not self._can_return(status, position):
             self.message = "현재 PX4 위치와 시동 상태로 귀환을 요청할 수 없어요."
             return
@@ -316,15 +310,6 @@ class Flight:
                           and altitude is not None and abs(altitude - self.args.altitude) <= 12
                           and not (self.rtl_requested or self.rtl_entered or status.failsafe))
 
-        if patrolling:
-            if radius / 2 <= target_distance:
-                self.patrol.update(*delta)
-            if self.patrol.completed and not self.args.observe and not self.auto_return_sent:
-                self.auto_return_sent = True
-                self.request_return(automatic=True)
-        else:
-            self.patrol.pause()
-
         message = self.failure or self.message
         if self.rtl_entered and status and not armed and altitude is not None and abs(altitude) <= 3 and home_distance <= 10:
             phase = "landed"
@@ -417,15 +402,14 @@ def main():
     node = rclpy.create_node("maritime_web_console", parameter_overrides=[Parameter("use_sim_time", value=True)])
     flight = Flight(node, args)
     camera = CameraPacer(node) if args.paced_camera else None
-    gimbal = None
-    if not args.observe:
-        from patrol_gimbal import PatrolGimbal
-        gimbal = PatrolGimbal(args.north, args.east)
-    next_sample = next_aim = 0.0
+    gimbal = None if args.observe else PatrolGimbal(args.north, args.east)
+    next_sample = next_aim = next_display = 0.0
+    last_display_sample = None
+    phase = "waiting"
     pending = b""
     try:
         while rclpy.ok():
-            rclpy.spin_once(node, timeout_sec=0.1)
+            rclpy.spin_once(node, timeout_sec=AIM_INTERVAL if gimbal else 0.1)
             if select.select([sys.stdin], [], [], 0)[0]:
                 chunk = os.read(sys.stdin.fileno(), 4096)
                 if not chunk:
@@ -438,15 +422,21 @@ def main():
                     elif line == b'{"action":"authorize_takeoff"}':
                         flight.authorize_takeoff()
             now = time.monotonic()
-            if gimbal and now >= next_aim:
-                gimbal.update()
-                next_aim = now + 0.16
             if now >= next_sample:
                 telemetry = flight.sample()
+                phase = telemetry["phase"]
                 if camera is not None:
-                    camera.phase = telemetry["phase"]
+                    camera.phase = phase
                 emit("telemetry", data=telemetry)
                 next_sample = now + 0.5
+            if gimbal and now >= next_aim:
+                gimbal.update(phase, now)
+                next_aim = now + AIM_INTERVAL
+            if now >= next_display:
+                if position := flight.display_position(last_display_sample):
+                    last_display_sample = position["sample"]
+                    emit("position", data=position)
+                next_display = now + DISPLAY_POSITION_INTERVAL
     finally:
         node.destroy_node()
         rclpy.try_shutdown()

@@ -17,6 +17,10 @@ export function createMapControls(canvas, { redraw, selectTarget, allowMotion })
   let drag = null;
   let area;
 
+  function setDisabled(button, disabled) {
+    if (button.disabled !== disabled) button.disabled = disabled;
+  }
+
   function areaScale() {
     const [x, y] = projection.center;
     return Math.min(x * 1.6 / (area.east_max - area.east_min),
@@ -188,23 +192,25 @@ export function createMapControls(canvas, { redraw, selectTarget, allowMotion })
         following = false;
         camera = null;
       }
-      follow.hidden = !active;
-      follow.disabled = !position;
+      if (follow.hidden === active) follow.hidden = !active;
+      setDisabled(follow, !position);
       selectable = canSelect;
-      canvas.dataset.selectable = String(selectable);
+      const selection = String(selectable);
+      if (canvas.dataset.selectable !== selection) canvas.dataset.selectable = selection;
     },
     setProjection(next) {
       projection = next;
-      home.disabled = !projection;
+      setDisabled(home, !projection);
       if (!projection) {
         cancelMove();
         return;
       }
       const [min, max] = bounds();
-      zoomOut.disabled = projection.scale <= min;
-      zoomIn.disabled = projection.scale >= max;
-      fit.disabled = !camera;
-      follow.setAttribute("aria-pressed", String(following));
+      setDisabled(zoomOut, projection.scale <= min);
+      setDisabled(zoomIn, projection.scale >= max);
+      setDisabled(fit, !camera);
+      const pressed = String(following);
+      if (follow.getAttribute("aria-pressed") !== pressed) follow.setAttribute("aria-pressed", pressed);
       const [east, north] = projection.unmap(projection.center).map(value => Math.round(value) || 0);
       const label = camera ? "중심 N " + number.format(north) + " / E " + number.format(east) + " m" : "N / E · m";
       if (referenceLabel.textContent !== label) referenceLabel.textContent = label;

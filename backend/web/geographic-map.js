@@ -15,6 +15,7 @@ const views = new Map();
 let loadingAtlas = false;
 let atlasManifestPending = true;
 let repaintFrame = 0;
+let imageryRevision = 0;
 
 const clamp = (value, min, max) => Math.max(min, Math.min(max, value));
 const formatMapPoint = ([east, north]) => [origin[0] + east / metresPerWorld, origin[1] - north / metresPerWorld];
@@ -27,6 +28,7 @@ export function boundMapCenter([east, north], halfHeight, scale) {
 }
 
 function repaintVisible() {
+  imageryRevision++;
   if (repaintFrame) return;
   repaintFrame = requestAnimationFrame(() => {
     repaintFrame = 0;
@@ -142,29 +144,17 @@ function showImageryStatus(element, available, waiting) {
   if (element.textContent !== message) element.textContent = message;
 }
 
-export function drawGeographicMap(ctx, canvas, plot, redraw, imageryStatus) {
-  loadLocalAtlas();
-  let view = views.get(canvas);
-  if (!view) {
-    view = { key: null, timer: 0, redraw };
-    views.set(canvas, view);
-  }
-  view.redraw = redraw;
-
-  const width = canvas.clientWidth;
-  const height = canvas.clientHeight;
+function paintImagery(ctx, view, plot, width, height, [homeX, homeY]) {
   const [west, north] = formatMapPoint(plot.unmap([0, 0]));
   const [east, south] = formatMapPoint(plot.unmap([width, height]));
   const bounds = { west, north, east, south };
   if (![west, north, east, south].every(Number.isFinite) || Math.abs(west) > 1e6 || Math.abs(east) > 1e6) {
     queueTiles(view, []);
-    showImageryStatus(imageryStatus, false, false);
-    return;
+    return { available: false, waiting: false };
   }
   const visible = getTiles(plot, bounds);
   queueTiles(view, visible);
 
-  const [homeX, homeY] = plot.map([0, 0]);
   const scale = metresPerWorld * plot.scale;
   ctx.save();
   ctx.transform(scale, 0, 0, scale, homeX - origin[0] * scale, homeY - origin[1] * scale);
@@ -189,5 +179,37 @@ export function drawGeographicMap(ctx, canvas, plot, redraw, imageryStatus) {
   ctx.restore();
   ctx.fillStyle = "#12283b46";
   ctx.fillRect(0, 0, width, height);
-  showImageryStatus(imageryStatus, available, waiting);
+  return { available, waiting };
+}
+
+export function drawGeographicMap(ctx, canvas, plot, { width, height, ratio, home, redraw, imageryStatus }) {
+  loadLocalAtlas();
+  let view = views.get(canvas);
+  if (!view) {
+    view = { key: null, timer: 0 };
+    views.set(canvas, view);
+  }
+  view.redraw = redraw;
+
+  const key = [width, height, canvas.width, canvas.height, ratio, plot.scale, ...home, imageryRevision].join(",");
+  let status;
+  if (view.previousFrame === key) {
+    // Rasterize only when the map has stopped moving. Pans and follow mode draw directly.
+    if (view.rasterFrame !== key) {
+      view.raster ??= document.createElement("canvas");
+      if (view.raster.width !== canvas.width) view.raster.width = canvas.width;
+      if (view.raster.height !== canvas.height) view.raster.height = canvas.height;
+      const raster = view.raster.getContext("2d");
+      raster.setTransform(ratio, 0, 0, ratio, 0, 0);
+      raster.clearRect(0, 0, width, height);
+      view.rasterStatus = paintImagery(raster, view, plot, width, height, home);
+      view.rasterFrame = key;
+    }
+    ctx.drawImage(view.raster, 0, 0, canvas.width / ratio, canvas.height / ratio);
+    status = view.rasterStatus;
+  } else {
+    status = paintImagery(ctx, view, plot, width, height, home);
+    view.previousFrame = key;
+  }
+  showImageryStatus(imageryStatus, status.available, status.waiting);
 }

@@ -3,6 +3,13 @@ set -euo pipefail
 package=$(cd "$(dirname "$0")" && pwd)
 cd "$package/.."
 export PIP_DISABLE_PIP_VERSION_CHECK=1
+
+preview_root=${MARITIME_PREVIEW_ROOT:-"/run/user/$(id -u)/maritime-uas-preview"}
+if [[ -d $(dirname -- "$preview_root") ]]; then
+    install -d -m 700 "$preview_root"
+    export MARITIME_PREVIEW_ROOT="$preview_root"
+fi
+
 supported_python() {
     "$1" -c 'import sys; sys.exit(not (3, 10) <= sys.version_info[:2] <= (3, 13))'
 }

@@ -1,4 +1,4 @@
-import { loadTargetFromRun } from "./app.js?v=alt-productivity";
+import { loadTargetFromRun } from "./app.js?v=alt-patrol-pixels";
 
 const routes = {
   home: ["home", "home-tab", "home-title", "Maritime Surveillance UAS"],
@@ -82,7 +82,7 @@ function navigate() {
       const back = new URLSearchParams(params.get("back") ?? "");
       byId("run-back-history").href = back.size ? "#history?" + back : "#history";
     }
-    loadRunDetail ??= import("./run-detail.js?v=alt-workflow-polish").catch(() => {
+    loadRunDetail ??= import("./run-detail.js?v=alt-live-motion").catch(() => {
       loadRunDetail = undefined;
       byId("run-detail-status").textContent = "임무 결과 화면을 불러오지 못했습니다.";
     });

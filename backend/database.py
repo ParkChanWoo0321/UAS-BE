@@ -46,8 +46,8 @@ class Database:
             binary_prefix=True,
             cursorclass=pymysql.cursors.SSDictCursor if streaming else pymysql.cursors.DictCursor,
             connect_timeout=2,
-            read_timeout=3,
-            write_timeout=3,
+            read_timeout=20,
+            write_timeout=20,
             init_command="SET time_zone = '+00:00'",
             autocommit=not transaction,
         )

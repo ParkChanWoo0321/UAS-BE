@@ -14,10 +14,10 @@ import time
 from xml.etree import ElementTree
 
 if __package__:
-    from .live_camera import FRAME_NAME, HIGH_QUALITY_FPS
+    from .live_camera import HIGH_QUALITY_FPS, preview_path
     from .rendering import hardware_environment
 else:
-    from live_camera import FRAME_NAME, HIGH_QUALITY_FPS
+    from live_camera import HIGH_QUALITY_FPS, preview_path
     from rendering import hardware_environment
 
 WORLD = "sea_mission"
@@ -48,8 +48,8 @@ def camera_resources(log_dir, project, *, paced=False):
     sensor = model.find(".//sensor[@name='camera']")
     for name, value in {
         "update_rate": "8" if paced else str(HIGH_QUALITY_FPS),
-        "camera/image/width": "640" if paced else "1920",
-        "camera/image/height": "360" if paced else "1080",
+        "camera/image/width": "640" if paced else "3840",
+        "camera/image/height": "360" if paced else "2160",
         "camera/horizontal_fov": "0.72", "visualize": "false",
         "camera/clip/far": "2500",
     }.items():
@@ -62,7 +62,32 @@ def camera_resources(log_dir, project, *, paced=False):
     anti_aliasing = image.find("anti_aliasing")
     if anti_aliasing is None:
         anti_aliasing = ElementTree.SubElement(image, "anti_aliasing")
-    anti_aliasing.text = "0" if paced else "4"
+    anti_aliasing.text = "0" if paced else "8"
+
+    # The Gazebo Harmonic absolute mode follows position commands with a velocity
+    # cap in rad/s. This avoids torque PID kicks at discrete aim updates.
+    velocity_limits = {"command/gimbal_yaw": "1.7", "command/gimbal_roll": "1.9",
+                       "command/gimbal_pitch": "1.35"}
+    for controller in model.findall(".//plugin[@filename='gz-sim-joint-position-controller-system']"):
+        limit = velocity_limits.get(controller.findtext("sub_topic"))
+        if limit is None:
+            continue
+        for tag, value in (("use_velocity_commands", "true"), ("cmd_max", limit), ("cmd_min", "-" + limit)):
+            parameter = controller.find(tag)
+            if parameter is None:
+                parameter = ElementTree.SubElement(controller, tag)
+            parameter.text = value
+
+    imu = model.find(".//sensor[@name='camera_imu']/imu")
+    if imu is not None:
+        reference = imu.find("orientation_reference_frame")
+        if reference is None:
+            reference = ElementTree.SubElement(imu, "orientation_reference_frame")
+        localization = reference.find("localization")
+        if localization is None:
+            localization = ElementTree.SubElement(reference, "localization")
+        localization.text = "ENU"
+
     model.write(gimbal / "model.sdf", encoding="utf-8", xml_declaration=True)
     shutil.copyfile(original / "model.config", gimbal / "model.config")
     for source in original.iterdir():
@@ -134,7 +159,10 @@ def run(log_dir, *, software_rendering=False):
         start("agent", ["MicroXRCEAgent", "udp4", "-p", "8888"])
         if software_rendering:
             print("Gazebo camera uses phase-based rendering (software graphics)", flush=True)
-        start("gazebo", ["gz", "sim", "--verbose=1", "-r", "-s", str(world)], env=env)
+        # At UHD, the default transport queue can retain tens of gigabytes of obsolete frames.
+        start("gazebo", ["gz", "sim", "--verbose=1", "-r", "-s", str(world)], env={
+            **env, "GZ_TRANSPORT_SNDHWM": "12",
+        })
         wait_for_world_clock(children["gazebo"], env)
         start("sitl", [str(binary), "-d", "-w", str(state), str(etc)], cwd=state, env={
             **env, "PX4_GZ_STANDALONE": "1", "PX4_GZ_WORLD": WORLD,
@@ -148,16 +176,16 @@ def run(log_dir, *, software_rendering=False):
         if software_rendering:
             start("bridge", [*bridge, image_topic, *clock], env=env)
         else:
-            # Full HD images are about 6 MB each. Give simulated time its own executor.
+            # Uncompressed UHD frames are about 25 MB. Keep time off the image bridge.
             start("bridge", [*bridge, *clock], env=env)
             start("camera-bridge", [*bridge, image_topic, "--ros-args", "-r",
-                                    "__node:=maritime_camera_bridge"], env=env)
+                                    "__node:=maritime_camera_bridge"], env={**env, "GZ_TRANSPORT_RCVHWM": "3"})
         try:
             preview = [sys.executable, "-B", str(Path(__file__).with_name("live_camera.py")),
-                       str(log_dir / FRAME_NAME), CAMERA_TOPIC]
+                       str(preview_path(log_dir)), CAMERA_TOPIC]
             if not software_rendering:
                 preview.append("--high-quality")
-            start("live-camera", preview, env=env)
+            start("live-camera", preview, env={**env, "GZ_TRANSPORT_RCVHWM": "2"})
         except OSError as error:
             print(f"Could not start the camera preview: {error}", file=sys.stderr, flush=True)
         while True:

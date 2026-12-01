@@ -1,4 +1,4 @@
-import { drawFlightPlot } from "./chart.js?v=alt-clear-map";
+import { drawFlightPlot } from "./chart.js?v=alt-live-motion";
 import { openCaptureVideo } from "./capture-player.js?v=alt-video-name";
 import { renderCaptureStatus } from "./capture-status.js?v=alt-desktop-review";
 import { phases, goodPhases, badPhases } from "./run-status.js?v=alt-run-records";

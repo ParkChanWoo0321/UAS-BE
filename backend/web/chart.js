@@ -1,14 +1,40 @@
-import { boundMapCenter, drawGeographicMap } from "./geographic-map.js?v=alt-desktop-review";
+import { boundMapCenter, drawGeographicMap } from "./geographic-map.js?v=alt-live-motion";
 const ui = '"Noto Sans KR", "Noto Sans CJK KR", "Malgun Gothic", sans-serif';
 const clamp = (value, low, high) => Math.max(low, Math.min(high, value));
+const tracks = new WeakMap();
+const liveViews = new WeakMap();
+const flightMargin = 150;
 
 function screenAxes([east, north]) {
   return [east, -north];
 }
 
-function projection(width, height, target, track, camera, frame) {
+function trackGeometry(track) {
+  const last = track.at(-1);
+  const cached = tracks.get(track);
+  if (cached?.length === track.length && cached.last === last) return cached;
+
+  const path = new Path2D();
   let left = 0, right = 0, top = 0, bottom = 0;
-  for (const point of (target ? [target, ...track] : track)) {
+  for (let index = 0; index < track.length; index++) {
+    const [east, north] = track[index];
+    const x = east, y = -north;
+    left = Math.min(left, x);
+    right = Math.max(right, x);
+    top = Math.min(top, y);
+    bottom = Math.max(bottom, y);
+    if (index === 0) path.moveTo(x, y);
+    else path.lineTo(x, y);
+  }
+  const geometry = { path, last, length: track.length, left, right, top, bottom };
+  tracks.set(track, geometry);
+  return geometry;
+}
+
+function projection(width, height, target, track, camera, frame, capture) {
+  let { left, right, top, bottom } = track;
+  for (const point of [target, capture]) {
+    if (!point) continue;
     const [x, y] = screenAxes(point);
     left = Math.min(left, x);
     right = Math.max(right, x);
@@ -53,6 +79,36 @@ function projection(width, height, target, track, camera, frame) {
   };
 }
 
+function plotProjection(canvas, width, height, target, route, { camera, capture, current, layout, liveRun }) {
+  if (liveRun == null) {
+    liveViews.delete(canvas);
+    return projection(width, height, target, route, camera, layout?.frame, capture);
+  }
+
+  let saved = liveViews.get(canvas);
+  const runChanged = saved?.run !== liveRun;
+  const resized = saved?.width !== width || saved?.height !== height;
+  const location = current && saved?.plot.map(current);
+  const outside = !camera && location && (location[0] < 14 || location[0] > width - 14
+    || location[1] < 14 || location[1] > height - 14);
+  if (runChanged || resized || outside) {
+    const [goalX, goalY] = screenAxes(target ?? [0, 0]);
+    const [aircraftX, aircraftY] = screenAxes(current ?? [0, 0]);
+    const previous = runChanged ? null : saved.bounds;
+    const bounds = {
+      left: Math.min(previous?.left ?? 0, Math.min(route.left, goalX, aircraftX) - flightMargin),
+      right: Math.max(previous?.right ?? 0, Math.max(route.right, goalX, aircraftX) + flightMargin),
+      top: Math.min(previous?.top ?? 0, Math.min(route.top, goalY, aircraftY) - flightMargin),
+      bottom: Math.max(previous?.bottom ?? 0, Math.max(route.bottom, goalY, aircraftY) + flightMargin),
+    };
+    // A fixed fit keeps the map still as flight-status panels and route bounds change.
+    const frame = runChanged || resized ? layout?.frame : saved.frame;
+    saved = { run: liveRun, width, height, bounds, frame, plot: projection(width, height, target, bounds, null, frame) };
+    liveViews.set(canvas, saved);
+  }
+  return camera ? projection(width, height, target, saved.bounds, camera, saved.frame) : saved.plot;
+}
+
 function line(ctx, points, color, width, dash = []) {
   if (points.length < 2) return;
   ctx.beginPath();
@@ -65,6 +121,21 @@ function line(ctx, points, color, width, dash = []) {
   for (const point of points.slice(1)) ctx.lineTo(...point);
   ctx.stroke();
   ctx.setLineDash([]);
+}
+
+function strokeTrack(ctx, path, home, scale) {
+  ctx.save();
+  ctx.translate(...home);
+  ctx.scale(scale, scale);
+  ctx.lineCap = "round";
+  ctx.lineJoin = "round";
+  ctx.lineWidth = 5 / scale;
+  ctx.strokeStyle = "#0f2339";
+  ctx.stroke(path);
+  ctx.lineWidth = 2.5 / scale;
+  ctx.strokeStyle = "#83dfed";
+  ctx.stroke(path);
+  ctx.restore();
 }
 
 function grid(ctx, width, height, plot) {
@@ -86,7 +157,7 @@ function grid(ctx, width, height, plot) {
   ctx.stroke();
 }
 
-function marker(ctx, [x, y], radius, color, kind, heading = 0) {
+function marker(ctx, [x, y], radius, color, kind) {
   ctx.beginPath();
   if (kind === "target") {
     ctx.moveTo(x, y - radius);
@@ -113,7 +184,6 @@ function marker(ctx, [x, y], radius, color, kind, heading = 0) {
     ctx.lineTo(0, 5);
     ctx.lineTo(-5, 0);
   } else {
-    ctx.rotate(heading + Math.PI / 2);
     ctx.moveTo(0, -7);
     ctx.lineTo(5.5, 5);
     ctx.lineTo(0, 2);
@@ -151,7 +221,8 @@ function tag(ctx, width, height, occupied, point, name) {
   ctx.fillText(name, box.x + 9, box.y + 16);
 }
 
-export function drawFlightPlot(canvas, target, track, { current, returning, stale, camera, segments, capture, area, imageryStatus, layout } = {}) {
+export function drawFlightPlot(canvas, target, track, options = {}) {
+  const { current, returning, stale, camera, segments, capture, area, imageryStatus, layout, redraw } = options;
   const width = canvas.clientWidth, height = canvas.clientHeight;
   if (width < 100 || height < 80) return;
   const ratio = window.devicePixelRatio || 1;
@@ -163,21 +234,20 @@ export function drawFlightPlot(canvas, target, track, { current, returning, stal
   const ctx = canvas.getContext("2d");
   ctx.setTransform(ratio, 0, 0, ratio, 0, 0);
   ctx.clearRect(0, 0, width, height);
-  const points = capture ? [...track, capture] : track;
-  const plot = projection(width, height, target, points, camera, layout?.frame);
+  const route = trackGeometry(track);
+  const plot = plotProjection(canvas, width, height, target, route, options);
   const { map } = plot;
-  drawGeographicMap(ctx, canvas, plot, () => drawFlightPlot(canvas, target, track, {
-    current, returning, stale, camera, segments, capture, area, imageryStatus, layout,
-  }), imageryStatus);
   const home = map([0, 0]), goal = target ? map(target) : null;
+  drawGeographicMap(ctx, canvas, plot, {
+    width, height, ratio, home, imageryStatus,
+    redraw: redraw ?? (() => drawFlightPlot(canvas, target, track, options)),
+  });
   const position = current ? map(current) : null;
   const visible = point => point && point[0] >= 0 && point[0] <= width && point[1] >= 0 && point[1] <= height;
   const photoPoint = capture ? map(capture) : null;
   const occupied = [home, goal, position, photoPoint].filter(visible)
     .map(([x, y]) => ({ x: x - 15, y: y - 15, width: 30, height: 30 }));
   if (layout?.panels) occupied.push(...layout.panels);
-  const path = track.map(map);
-
   grid(ctx, width, height, plot);
   if (area) {
     const boundary = [
@@ -190,10 +260,13 @@ export function drawFlightPlot(canvas, target, track, { current, returning, stal
   if (goal) {
     line(ctx, [home, goal], "#c3d8fb", 2, [5, 6]);
   }
-  for (const part of segments ? segments.map(segment => segment.map(map)) : [path]) {
-    line(ctx, part, "#0f2339", 5);
-    line(ctx, part, "#83dfed", 2.5);
-    if (segments && part.length === 1 && visible(part[0])) marker(ctx, part[0], 5, "#83dfed", "home");
+  for (const segment of segments || [track]) {
+    const geometry = segment === track ? route : trackGeometry(segment);
+    if (geometry.length >= 2) strokeTrack(ctx, geometry.path, home, plot.scale);
+    else if (segments && geometry.last) {
+      const point = map(geometry.last);
+      if (visible(point)) marker(ctx, point, 5, "#83dfed", "home");
+    }
   }
   if (position && returning) {
     const route = [position, home];
@@ -210,9 +283,7 @@ export function drawFlightPlot(canvas, target, track, { current, returning, stal
     tag(ctx, width, height, occupied, goal, "목표점");
   }
   if (visible(position)) {
-    const previous = path.at(-2);
-    const heading = previous ? Math.atan2(position[1] - previous[1], position[0] - previous[0]) : -.4;
-    marker(ctx, position, 14, stale ? "#ffc18e" : "#7ce5ed", stale ? "home" : "current", heading);
+    marker(ctx, position, 14, stale ? "#ffc18e" : "#7ce5ed", stale ? "home" : "current");
     tag(ctx, width, height, occupied, position, stale ? "마지막 확인 위치" : "기체 위치");
   }
   if (visible(photoPoint)) {

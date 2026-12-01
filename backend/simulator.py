@@ -1,4 +1,5 @@
 from collections import deque
+from contextlib import nullcontext
 from datetime import datetime, timezone
 import json
 import logging
@@ -14,7 +15,7 @@ import time
 import pymysql
 
 from .desktop_views import open_gazebo_view, open_ground_control, stop_ground_control
-from .live_camera import FRAME_NAME
+from .live_camera import preview_path
 from .patrol_capture import CAPTURE_CHECKS, CapturePreparationError, PatrolCapture
 from .runtime_paths import resolve_launcher
 from .sim_runtime import GAZEBO_LOCAL_IP
@@ -22,10 +23,13 @@ from .sim_runtime import GAZEBO_LOCAL_IP
 LOG = logging.getLogger(__name__)
 ROOT = Path(__file__).resolve().parent
 TRACK_SAMPLE_SECONDS = 1.0
+HISTORY_REFRESH_SECONDS = 4.0
 FLIGHT_STEPS = {"takeoff", "cruise", "patrol", "returning", "landed"}
-WORLD_TIMEOUT = 145
+WORLD_TIMEOUT = 220
 PREPARATION_TIMEOUT = 120
+RENDER_PREPARATION_TIMEOUT = 85
 ARMING_TIMEOUT = 35
+STOP_TIMEOUT = 75
 FLIGHT_CHECKS = ("px4_ready", "position_ready", "px4_checks_ready", "desktop_ready")
 CHECK_MESSAGES = {
     "docker_ready": "시뮬레이션 실행 환경을 준비하지 못했어요.",
@@ -60,6 +64,15 @@ class Simulator:
         self.capture_enabled = capture_enabled
         self.capture_weights = capture_weights
         self.guard = threading.RLock()
+        self.bootstrap_lock = threading.Lock()
+        self.start_lock = threading.Lock()
+        self.write_lock = threading.RLock()
+        self.history_thread = None
+        self.write_thread = None
+        self.history = []
+        self.database_ready = False
+        self.next_history_refresh = 0.0
+        self.final_write_pending = False
         self.current = None
         self.thread = None
         self.worker = None
@@ -67,6 +80,7 @@ class Simulator:
         self.stop_requested = threading.Event()
         self.bootstrapped = False
         self.last_update = 0.0
+        self.display_position = None
         self.last_persisted = 0.0
         self.last_track_sample = 0.0
         self.track_pending = deque(maxlen=120)
@@ -74,40 +88,57 @@ class Simulator:
 
     def snapshot(self):
         with self.guard:
-            try:
-                self._bootstrap()
-                history = self.store.recent()
-                database = True
-            except pymysql.MySQLError:
-                history, database = [], False
+            now = time.monotonic()
+            if now >= self.next_history_refresh and not (self.history_thread and self.history_thread.is_alive()):
+                self.next_history_refresh = now + HISTORY_REFRESH_SECONDS
+                self.history_thread = threading.Thread(target=self._refresh_history, daemon=True)
+                self.history_thread.start()
+                if self.final_write_pending:
+                    self._schedule_write()
             run = dict(self.current) if self.current else None
             if run:
                 run["connected"] = self._telemetry_is_current()
                 run["can_return"] = self._can_return()
                 run["return_pending"] = self.return_pending
             return {
-                "database": database,
+                "database": self.database_ready,
                 "launcher": self.launcher.is_file(),
-                "external_run": bool(self._marker() and not (run and run["active"])),
+                "external_run": not (run and run["active"]) and bool(self._marker()),
                 "run": run,
-                "history": history,
+                "history": self.history,
             }
 
-    def start(self, target):
-        with self.guard:
+    def _refresh_history(self):
+        try:
             self._bootstrap()
-            if (self.current and self.current["active"]) or self._marker():
-                raise ControlError("진행 중인 시뮬레이션을 종료한 뒤 다시 실행해 주세요.")
-            if not self.launcher.is_file():
-                raise ControlError("시뮬레이션 실행 환경을 찾을 수 없어요. ROS 2 설치 또는 maritime 실행기를 확인해 주세요.")
+            history = self.store.recent()
+        except pymysql.MySQLError:
+            with self.guard:
+                self.database_ready = False
+        else:
+            with self.guard:
+                self.history = history
+                self.database_ready = True
+
+    def start(self, target):
+        with self.start_lock:
+            self._bootstrap()
+            with self.guard:
+                if self.final_write_pending:
+                    raise ControlError("이전 실행 이력을 저장하고 있어요. 잠시 후 다시 실행해 주세요.")
+                if (self.current and self.current["active"]) or (self.thread and self.thread.is_alive()) or self._marker():
+                    raise ControlError("진행 중인 시뮬레이션을 종료한 뒤 다시 실행해 주세요.")
+                if not self.launcher.is_file():
+                    raise ControlError("시뮬레이션 실행 환경을 찾을 수 없어요. ROS 2 설치 또는 maritime 실행기를 확인해 주세요.")
             preflight = {
                 "stage": "checking", "step": "docker_ready",
                 "capture_required": self.capture_enabled is None or self.capture_enabled(),
                 "desktop_required": os.environ.get("MARITIME_DESKTOP_VIEWS", "1") != "0",
             }
             run = self.store.create(target, telemetry={"preflight": preflight})
-            self._spawn(run, resume=False)
-            return dict(run)
+            with self.guard:
+                self._spawn(run, resume=False)
+                return dict(run)
 
     def camera_preview(self, run_id):
         with self.guard:
@@ -115,8 +146,14 @@ class Simulator:
             if not run or run["id"] != run_id or not run["active"] or self.stop_requested.is_set():
                 return False, None, False
             preflight = (run.get("telemetry") or {}).get("preflight") or {}
-            path = Path(run["log_dir"]) / FRAME_NAME if run["log_dir"] else None
+            path = preview_path(run["log_dir"]) if run["log_dir"] else None
             return True, path, preflight.get("hardware_camera", False)
+
+    def map_position(self, run_id):
+        with self.guard:
+            run = self.current
+            active = bool(run and run["id"] == run_id and run["active"] and not self.stop_requested.is_set())
+            return active, self.display_position if active else None
 
     def return_to_launch(self, run_id):
         with self.guard:
@@ -138,27 +175,29 @@ class Simulator:
             self.stop_requested.set()
             if self.current["phase"] != "landed":
                 self.current["phase"] = "stopping"
-            self._persist()
+            self._schedule_write()
 
     def close(self):
         with self.guard:
             self.stop_requested.set()
             thread = self.thread
         if thread and thread.is_alive():
-            thread.join(timeout=25)
+            thread.join(timeout=STOP_TIMEOUT + 10)
 
     def _bootstrap(self):
-        if self.bootstrapped:
-            return
-        self.store.ensure_table()
-        run = self.store.active()
-        if run:
-            if run["log_dir"] and self._marker() == run["log_dir"]:
-                self._spawn(run, resume=True)
-            else:
-                run.update(phase="interrupted", active=False, message="이전 시뮬레이션 연결이 종료됐어요.")
-                self.store.update(run)
-        self.bootstrapped = True
+        with self.bootstrap_lock:
+            if self.bootstrapped:
+                return
+            self.store.ensure_table()
+            run = self.store.active()
+            if run:
+                if run["log_dir"] and self._marker() == run["log_dir"]:
+                    with self.guard:
+                        self._spawn(run, resume=True)
+                else:
+                    run.update(phase="interrupted", active=False, message="이전 시뮬레이션 연결이 종료됐어요.")
+                    self.store.update(run)
+            self.bootstrapped = True
 
     def _owned(self, run_id):
         if not self.current or self.current["id"] != run_id or not self.current["active"]:
@@ -176,6 +215,7 @@ class Simulator:
         self.stop_requested = threading.Event()
         self.ground_control_thread = None
         self.last_update = self.last_persisted = self.last_track_sample = 0.0
+        self.display_position = None
         self.track_pending.clear()
         self.return_pending = False
         self.thread = threading.Thread(target=self._operate, args=(run, resume), daemon=True)
@@ -191,15 +231,34 @@ class Simulator:
             and not self.return_pending and not self.stop_requested.is_set()
         )
 
-    def _persist(self, *, required=False):
-        try:
-            self.store.update(self.current, self.track_pending, require_active=required)
-            self.track_pending.clear()
-            self.last_persisted = time.monotonic()
-        except (pymysql.MySQLError, LookupError) as error:
-            if required:
-                raise PreflightError("authorization_saved") from error
-            LOG.exception("Could not persist simulator run %s.", self.current["id"])
+    def _schedule_write(self):
+        # Called with guard held. At most one routine save can be in flight.
+        if self.write_thread and self.write_thread.is_alive():
+            return
+        self.write_thread = threading.Thread(target=self._write_run, daemon=True)
+        self.write_thread.start()
+
+    def _write_run(self, *, required=False):
+        # Serialize checkpoints and routine writes. Never wait for MySQL with guard held.
+        with self.write_lock:
+            with self.guard:
+                run = dict(self.current)
+                points = tuple(self.track_pending)
+            try:
+                self.store.update(run, points, require_active=required)
+            except (pymysql.MySQLError, LookupError) as error:
+                if required:
+                    raise PreflightError("authorization_saved") from error
+                LOG.exception("Could not persist simulator run %s.", run["id"])
+            else:
+                saved_points = set(points)
+                with self.guard:
+                    if self.current["id"] == run["id"]:
+                        while self.track_pending and self.track_pending[0] in saved_points:
+                            self.track_pending.popleft()
+                        self.last_persisted = time.monotonic()
+                        if not run["active"]:
+                            self.final_write_pending = False
 
     def _claim_run(self):
         runs = self.setup / "runs"
@@ -256,9 +315,9 @@ class Simulator:
                 owned_logs = self._claim_run()
                 with self.guard:
                     run.update(phase="waiting", log_dir=owned_logs)
-                    self._persist()
+                self._write_run()
                 prepared = subprocess.run([self.launcher, "exec", "python3", "-B", str(ROOT / "rendering.py")],
-                                          capture_output=True, text=True, timeout=35)
+                                          capture_output=True, text=True, timeout=RENDER_PREPARATION_TIMEOUT)
                 if prepared.returncode:
                     LOG.warning("Runtime preparation for run %s: %s", run["id"], (prepared.stderr or prepared.stdout).strip()[-550:])
                     raise PreflightError("docker_ready")
@@ -271,11 +330,12 @@ class Simulator:
                 software_rendering = not high_quality
                 gazebo_gui = desktop_requested and os.environ.get("MARITIME_GAZEBO_GUI", "1") != "0"
                 with self.guard:
-                    run["telemetry"]["preflight"] = {
-                        **run["telemetry"]["preflight"], "desktop_required": gazebo_gui,
+                    telemetry = run["telemetry"]
+                    run["telemetry"] = {**telemetry, "preflight": {
+                        **telemetry["preflight"], "desktop_required": gazebo_gui,
                         "software_rendering": software_rendering, "renderer": renderer,
                         "hardware_camera": high_quality,
-                    }
+                    }}
             if self.stop_requested.is_set():
                 return
             if self._marker() != owned_logs:
@@ -352,10 +412,11 @@ class Simulator:
                 capture_summary = capture.diagnostics(enabled=enabled, final=True)
             if owned_logs and self._marker() == owned_logs:
                 try:
-                    subprocess.run([self.launcher, "stop"], capture_output=True, timeout=20, check=True)
+                    subprocess.run([self.launcher, "stop"], capture_output=True, timeout=STOP_TIMEOUT, check=True)
                     if self._marker() == owned_logs:
                         failure = failure or "시뮬레이터 종료를 확인하지 못했어요."
-                except (OSError, subprocess.SubprocessError):
+                except (OSError, subprocess.SubprocessError) as exc:
+                    LOG.warning("Could not stop simulator run %s: %s", run["id"], exc)
                     failure = failure or "시뮬레이터 종료 요청에 실패했어요."
             if runtime is not None and runtime.poll() is None:
                 runtime.terminate()
@@ -365,7 +426,7 @@ class Simulator:
                     runtime.kill()
                     runtime.wait()
             if owned_logs:
-                preview = Path(owned_logs) / FRAME_NAME
+                preview = preview_path(owned_logs)
                 try:
                     preview.unlink(missing_ok=True)
                     preview.with_suffix(".tmp").unlink(missing_ok=True)
@@ -401,7 +462,8 @@ class Simulator:
                         "preflight": {**preflight, "stage": "failed" if failure else "cancelled",
                                       "step": failed_step or preflight["step"]},
                     }
-                self._persist()
+                self.final_write_pending = True
+            self._write_run()
 
     def _listen(self, worker, capture, runtime, logs, desktop_ready, *, prepare, lightweight_gui):
         buffer = b""
@@ -433,6 +495,10 @@ class Simulator:
                 except (ValueError, UnicodeError):
                     continue
                 if not isinstance(event, dict):
+                    continue
+                if event.get("type") == "position":
+                    with self.guard:
+                        self.display_position = event["data"]
                     continue
                 if event.get("type") == "error":
                     raise ControlError(event["message"])
@@ -507,14 +573,19 @@ class Simulator:
                 return False
             if self._marker() != self.current["log_dir"]:
                 raise PreflightError("authorization_saved", "현재 백엔드가 관리하는 시뮬레이터를 확인하지 못했어요.")
-            self._set_preflight("authorization_saved", passed=flight_checks + ("authorization_saved",),
-                                approved=True, weights=capture.weights)
-            if preflight["capture_required"]:
-                try:
-                    if step := capture.preflight_step():
-                        raise PreflightError(step)
-                except CapturePreparationError as error:
-                    raise PreflightError(error.step) from error
+        self._set_preflight("authorization_saved", passed=flight_checks + ("authorization_saved",),
+                            approved=True, weights=capture.weights)
+        if preflight["capture_required"]:
+            try:
+                if step := capture.preflight_step():
+                    raise PreflightError(step)
+            except CapturePreparationError as error:
+                raise PreflightError(error.step) from error
+        with self.guard:
+            if self.stop_requested.is_set():
+                return False
+            if self._marker() != self.current["log_dir"]:
+                raise PreflightError("authorization_saved", "현재 백엔드가 관리하는 시뮬레이터를 확인하지 못했어요.")
             try:
                 worker.stdin.write(b'{"action":"authorize_takeoff"}\n')
                 worker.stdin.flush()
@@ -523,33 +594,40 @@ class Simulator:
         return True
 
     def _set_preflight(self, step, *, passed=(), approved=False, weights=None, recheck=False):
-        with self.guard:
-            if self.stop_requested.is_set():
-                return
-            previous = self.current["telemetry"]
-            telemetry = dict(previous)
-            milestones = dict(telemetry.get("milestones", {}))
-            timestamp = datetime.now(timezone.utc).isoformat()
-            for item in passed:
-                milestones.setdefault(item, timestamp)
-            telemetry["milestones"] = milestones
-            telemetry["preflight"] = {**telemetry["preflight"], "step": step}
-            if approved:
-                telemetry["preflight"].update(
-                    stage="approved", approved_at=timestamp, weights_path=str(weights) if weights else None,
-                )
-            if recheck:
-                telemetry["preflight"].update(stage="checking")
-                telemetry["preflight"].pop("approved_at", None)
-                telemetry["preflight"].pop("weights_path", None)
-                milestones.pop("authorization_saved", None)
-            if telemetry != previous:
+        # The routine writer must not save an approval before the required checkpoint.
+        with self.write_lock if approved else nullcontext():
+            with self.guard:
+                if self.stop_requested.is_set():
+                    return
+                previous = self.current["telemetry"]
+                telemetry = dict(previous)
+                milestones = dict(telemetry.get("milestones", {}))
+                timestamp = datetime.now(timezone.utc).isoformat()
+                for item in passed:
+                    milestones.setdefault(item, timestamp)
+                telemetry["milestones"] = milestones
+                telemetry["preflight"] = {**telemetry["preflight"], "step": step}
+                if approved:
+                    telemetry["preflight"].update(
+                        stage="approved", approved_at=timestamp, weights_path=str(weights) if weights else None,
+                    )
+                if recheck:
+                    telemetry["preflight"].update(stage="checking")
+                    telemetry["preflight"].pop("approved_at", None)
+                    telemetry["preflight"].pop("weights_path", None)
+                    milestones.pop("authorization_saved", None)
+                if telemetry == previous:
+                    return
                 self.current["telemetry"] = telemetry
-                try:
-                    self._persist(required=approved)
-                except PreflightError:
+                if not approved:
+                    self._schedule_write()
+                    return
+            try:
+                self._write_run(required=True)
+            except PreflightError:
+                with self.guard:
                     self.current["telemetry"] = previous
-                    raise
+                raise
 
     def _apply(self, data):
         with self.guard:
@@ -588,4 +666,4 @@ class Simulator:
                 self.return_pending = False
             self.current.update(phase=data["phase"], telemetry=data, message=data.get("message"))
             if previous != data["phase"] or milestones != telemetry.get("milestones") or now - self.last_persisted >= 4:
-                self._persist()
+                self._schedule_write()

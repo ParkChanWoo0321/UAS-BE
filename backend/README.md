@@ -2,7 +2,7 @@
 
 ## 다른 PC에 설치
 
-1. 원래 프로젝트의 `sea_mission` 월드와 PX4가 실행되는 Ubuntu 데스크톱에서, 이 `backend/` 폴더 전체를 프로젝트 루트에 복사합니다. `worlds/`, `models/`, `backend/`가 같은 위치에 있어야 합니다.
+1. 원본 UAS 프로젝트를 준비하고 이 저장소의 `backend/`를 원본 프로젝트 루트에 복사합니다. `worlds/`, `models/`, `backend/`가 나란히 있어야 합니다.
 2. MySQL 서버를 시작하고 사용할 데이터베이스 이름과 계정을 준비합니다. 이 계정에는 해당 데이터베이스의 테이블 생성·조회·추가·수정·삭제 권한이 필요합니다. 구버전 촬영 테이블을 업데이트할 때는 해당 테이블의 `ALTER` 권한도 필요합니다.
 3. 프로젝트 루트에서 다음 명령을 실행합니다.
 
@@ -23,7 +23,9 @@ Python 3.10~3.13과 해당 버전의 Ubuntu `venv` 패키지가 필요합니다.
 
 ## 고성능 PC에서 확인할 항목
 
-시뮬레이션이 시작될 때 Gazebo가 실제로 사용하는 환경에서 OpenGL 렌더러를 조회합니다. GPU 가속이 확인되면 카메라의 목표는 **1920×1080, 30fps, 4배 안티앨리어싱**이며, 카메라 영상과 비행 시계는 별도의 ROS 브리지를 사용합니다. 실제 프레임률은 월드와 하드웨어 부하에 따라 달라집니다. 소프트웨어 렌더링에서는 **640×360**으로 자동 조정되고 순찰 영상은 **8fps**로 저장됩니다.
+시뮬레이션이 시작될 때 Gazebo가 실제로 사용하는 환경에서 OpenGL 렌더러를 조회합니다. GPU 가속이 확인되면 카메라의 목표는 **3840×2160, 30fps, 8배 안티앨리어싱**이며, 카메라 영상과 비행 시계는 별도의 ROS 브리지를 사용합니다. 실제 프레임률은 월드와 하드웨어 부하에 따라 달라집니다. 소프트웨어 렌더링에서는 **640×360**으로 자동 조정되고 순찰 영상은 **8fps**로 저장됩니다.
+
+고화질 카메라의 웹 미리보기는 1024×576 최신 프레임을 사용합니다. 기본 임시 경로는 `/run/user/$(id -u)/maritime-uas-preview`입니다. Docker로 실행할 때도 이 메모리 경로가 컨테이너에 전달되도록 합니다.
 
 자동 촬영의 추론은 시뮬레이션 안의 PyTorch를 사용하고, 학습은 학습 가상환경의 PyTorch를 사용합니다. CUDA가 사용 가능한 환경에서 GPU가 선택됩니다. Docker에서 그래픽 가속을 쓰려면 해당 컨테이너에 GPU와 그래픽 드라이버가 전달되어 있어야 합니다. 새 학습 환경은 NVIDIA GPU를 확인하면 CUDA용 PyTorch를 설치합니다. 다른 드라이버와 호환되는 빌드가 필요하면 `MARITIME_TORCH_INDEX` 또는 기존 학습 인터프리터를 지정하세요.
 
@@ -38,3 +40,24 @@ print(check.get("renderer", "점검 전"), "고화질 카메라:", check.get("ha
 ```
 
 기존 PC에 덮어쓸 때는 로컬 학습·라벨·가중치가 있는 `backend/.training-data/`를 보관하세요. 학습 절차는 [학습 안내](TRAINING.md)에 있습니다.
+
+
+## 이 PC에서 사용한 Docker 구성
+
+NVIDIA GPU, NVIDIA Container Toolkit, Docker 및 X11 데스크톱이 필요합니다. 이 저장소의 `.local/` 실행 소스를 원본 프로젝트의 같은 위치에 복사합니다. 필요하면 독립 실행용 `run-simulation.sh`도 원본 프로젝트 루트에 배치합니다. 아래 명령은 원본 프로젝트 루트에서 실행합니다. 그곳에서 `ChineseFishingVessel_ws.zip`을 풀면 Offboard ROS 워크스페이스가 준비됩니다. 자동 촬영에 사용할 공식 YOLOv8n 가중치는 [Ultralytics 모델 안내](https://docs.ultralytics.com/models/yolov8/)에서 받아 `ChineseFishingVessel_ws/yolov8n.pt`에 둡니다.
+
+```bash
+git clone --branch v1.15.2 --recurse-submodules https://github.com/PX4/PX4-Autopilot.git .local/PX4-Autopilot
+git -C .local/PX4-Autopilot/Tools/simulation/gz fetch origin 929d55e8832fcd1a1432d2ae1b36601455ec7ed7
+bash .local/prepare-px4.sh
+docker build --tag maritime-surveillance-uas:humble-harmonic - < .local/Dockerfile
+docker run --rm --volume "$PWD:/workspace" --workdir /workspace \
+  maritime-surveillance-uas:humble-harmonic bash .local/build-simulation.sh
+```
+
+- `worlds/sea_mission.sdf`에 명시된 Gazebo Fuel의 Baylands와 Coast Water 모델을 받아 각각 `.local/fuel-models/baylands/`와 `.local/fuel-models/coast_water/`에 둡니다. 각 디렉터리에 `model.config`가 있어야 합니다.
+- 웹 콘솔용 지상국은 공식 QGroundControl 5.0.8 AppImage를 풀어 `.local/qgroundcontrol-5.0.8/AppRun`이 실행 가능하게 둡니다. 별도 QGroundControl 실행기가 있으면 기존 `MARITIME_QGC` 설정을 사용하세요.
+- `~/.local/bin/maritime`과 `~/.local/bin/qgroundcontrol` 실행기가 없는 환경에서는 각각 이 저장소의 `.local/uas-be-runtime.sh`와 `.local/uas-be-qgc.sh`를 가리키는 심볼릭 링크를 만들고, 비행 이력에 쓸 `~/maritime-setup` 디렉터리를 준비합니다. 기존 실행기는 경로와 동작을 확인한 뒤 사용하세요.
+- `bash run-simulation.sh`는 기존 Offboard 시뮬레이션을 열고, `bash backend/start.sh`는 웹 콘솔을 엽니다. 웹에서 비행을 시작하기 전에 독립 시뮬레이션을 종료합니다.
+
+이 통합의 UAS-BE 기준 커밋은 [`.local/uas-be-commit`](../.local/uas-be-commit)에 기록했습니다.

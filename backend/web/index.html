@@ -8,12 +8,12 @@
   <title>ALT · Maritime Surveillance UAS</title>
   <link rel="preload" href="/static/alt/patrol-wooded-island.webp?v=coast-wider" as="image" type="image/webp">
   <link rel="preload" href="/static/alt/patrol-city-port.webp" as="image" type="image/webp">
-  <link rel="stylesheet" href="/static/style.css?v=alt-productivity">
+  <link rel="stylesheet" href="/static/style.css?v=alt-camera-display">
   <link rel="stylesheet" href="/static/training.css?v=alt-productivity">
   <link rel="stylesheet" href="/static/captures.css?v=alt-workflow-polish">
   <link rel="stylesheet" href="/static/records.css?v=alt-productivity">
   <link rel="icon" href="/static/alt/emblem.png" type="image/png">
-  <script src="/static/console.js?v=alt-productivity" type="module"></script>
+  <script src="/static/console.js?v=alt-patrol-pixels" type="module"></script>
 </head>
 <body>
   <div class="workspace-scene" aria-hidden="true">
@@ -128,15 +128,16 @@
         <a class="map-source" href="https://www.usgs.gov/programs/national-geospatial-program/national-map" target="_blank" rel="noopener" title="Map services and data available from U.S. Geological Survey, National Geospatial Program">항공 지도 · USGS</a>
         <p id="map-imagery-status" class="map-imagery-status" role="status"></p>
         <button id="flight-camera-preview" class="flight-camera-preview" type="button" hidden
-                aria-haspopup="dialog" aria-controls="flight-camera-dialog" aria-label="기체 카메라 확대 보기">
+                aria-haspopup="dialog" aria-controls="flight-camera-dialog" aria-label="탑재 짐벌 카메라 확대 보기"
+                title="기체에 장착된 카메라입니다. Gazebo 3D 창은 기체 바깥에서 따라가는 시점입니다.">
           <span class="flight-camera-bar">
-            <span>기체 카메라</span>
+            <span>탑재 짐벌 카메라</span>
             <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.7">
               <path d="M14 5h5v5m0-5-6 6M10 19H5v-5m0 5 6-6"/>
             </svg>
           </span>
           <span id="flight-camera-screen" class="flight-camera-screen">
-            <img id="flight-camera-image" alt="Gazebo 기체 카메라 영상" hidden>
+            <canvas id="flight-camera-image" role="img" aria-label="Gazebo 탑재 짐벌 카메라 영상" hidden></canvas>
             <span id="flight-camera-status" class="flight-camera-status" role="status">카메라 연결 중</span>
           </span>
         </button>
@@ -687,7 +688,7 @@
 
   <dialog id="flight-camera-dialog" class="flight-camera-dialog" aria-labelledby="flight-camera-title" aria-describedby="flight-camera-drag-help">
     <header class="flight-camera-toolbar">
-      <h2 id="flight-camera-title" title="드래그하여 카메라 창 이동">기체 카메라</h2>
+      <h2 id="flight-camera-title" title="드래그하여 카메라 창 이동">탑재 짐벌 카메라</h2>
       <form method="dialog">
         <button id="flight-camera-center" type="button" aria-disabled="true" title="카메라 창을 화면 가운데로 이동">
           <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true">

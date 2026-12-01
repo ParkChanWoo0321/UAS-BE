@@ -163,14 +163,13 @@ def train_model(root, job_id, weights):
         import torch
         from matplotlib import get_data_path
         from ultralytics import YOLO, settings
-        from ultralytics.utils import USER_CONFIG_DIR
-        from ultralytics.utils.checks import FONT
+        from ultralytics.utils import USER_CONFIG_DIR, checks
 
         settings.update({name: False for name in (
             "sync", "clearml", "comet", "dvc", "mlflow", "raytune", "tensorboard", "wandb"
         )})
         # The detector checks for this font even when plots are disabled.
-        local_font = USER_CONFIG_DIR / FONT
+        local_font = USER_CONFIG_DIR / getattr(checks, "FONT", "Arial.ttf")
         if not local_font.is_file():
             shutil.copyfile(Path(get_data_path()) / "fonts" / "ttf" / "DejaVuSans.ttf", local_font)
         cpus = len(os.sched_getaffinity(0))

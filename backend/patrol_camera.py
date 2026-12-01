@@ -14,14 +14,13 @@ from uuid import uuid4
 import cv2
 
 if __package__:
-    from .live_camera import HIGH_QUALITY_FPS
     from .detection_settings import BOAT_CONFIDENCE, BOAT_IMAGE_SIZE
 else:
-    from live_camera import HIGH_QUALITY_FPS
     from detection_settings import BOAT_CONFIDENCE, BOAT_IMAGE_SIZE
 
 
 VIDEO_FPS = 8
+HIGH_QUALITY_VIDEO_FPS = 24
 VIDEO_SECONDS = 5
 CAPTURE_INTERVAL = 12
 POSITION_TIMEOUT = 4
@@ -107,15 +106,17 @@ class CaptureStatus:
 
 
 class CaptureArchive:
-    def __init__(self, directory, *, fps=VIDEO_FPS):
+    def __init__(self, directory, *, high_quality=False):
         self.directory = directory
-        self.fps = fps
+        self.high_quality = high_quality
+        self.fps = HIGH_QUALITY_VIDEO_FPS if high_quality else VIDEO_FPS
         self.folder = None
         self.details = None
         self.writer = None
         self.frame_count = 0
         self.started = 0
         self.last_image = None
+        self.pending_image = None
         self.next_capture = 0
 
     def _writer(self, path, image):
@@ -166,18 +167,34 @@ class CaptureArchive:
         writer.write(image)
         return True
 
-    def record(self, image, stamp):
+    def record(self, read_image, stamp):
         # WebM uses constant FPS. Hold the previous camera image across missed
-        # sensor ticks so a five-second clip still plays for five seconds.
+        # sensor ticks. Spread UHD catch-up over successive camera updates.
         slot = round((stamp - self.started) * self.fps)
         last_slot = VIDEO_SECONDS * self.fps - 1
-        while self.frame_count < min(slot, last_slot + 1):
+        fill_to = min(slot, last_slot + 1)
+        image = None
+        if self.high_quality:
+            # Retain one real frame while filling the gap before its timestamp.
+            if self.pending_image is None and self.frame_count <= slot <= last_slot:
+                self.pending_image = slot, read_image
+            if self.pending_image is not None:
+                slot, read_image = self.pending_image
+                fill_to = min(fill_to, slot)
+            fill_to = min(fill_to, self.frame_count + 1)
+        else:
+            image = read_image()
+        while self.frame_count < fill_to:
             self.writer.write(self.last_image)
             self.frame_count += 1
         if self.frame_count == slot and slot <= last_slot:
+            if image is None:
+                image = read_image()
             self.writer.write(image)
             self.frame_count += 1
-        self.last_image = image
+            self.pending_image = None
+        if image is not None:
+            self.last_image = image
         if self.frame_count == last_slot + 1:
             return self.finish()
 
@@ -187,6 +204,7 @@ class CaptureArchive:
         self.writer.release()
         self.writer = None
         self.last_image = None
+        self.pending_image = None
         pending = self.folder / "clip.tmp.webm"
         try:
             if self.frame_count >= 2 and pending.is_file() and pending.stat().st_size > 0:
@@ -203,6 +221,8 @@ class CaptureArchive:
 
 
 def boat_detector(weights, *, high_quality=False):
+    if high_quality and (cuda_packages := os.environ.get("MARITIME_CUDA_PACKAGES")):
+        sys.path.insert(0, cuda_packages)
     from ultralytics import YOLO
 
     if not weights.is_file():
@@ -267,7 +287,7 @@ def capture(directory, weights, detector_factory=None, *, status_file=None, pref
     if detector_factory is None:
         detector_factory = partial(boat_detector, high_quality=high_quality)
     state = PatrolState()
-    archive = CaptureArchive(directory, fps=HIGH_QUALITY_FPS if high_quality else VIDEO_FPS)
+    archive = CaptureArchive(directory, high_quality=high_quality)
     status = CaptureStatus(status_file)
     detect = None
     if preflight:
@@ -348,10 +368,11 @@ def capture(directory, weights, detector_factory=None, *, status_file=None, pref
             status.report()
             if archive.writer is None and (stamp < archive.next_capture or time.monotonic() < next_inference):
                 continue
-            image = bridge.imgmsg_to_cv2(message, desired_encoding="bgr8")
             if archive.writer is not None:
-                status.finished(archive_call(archive.record, image, stamp))
+                read_image = partial(bridge.imgmsg_to_cv2, message, desired_encoding="bgr8")
+                status.finished(archive_call(archive.record, read_image, stamp))
                 continue
+            image = bridge.imgmsg_to_cv2(message, desired_encoding="bgr8")
             try:
                 if status.stage == "camera_waiting":
                     status.report("analyzing")

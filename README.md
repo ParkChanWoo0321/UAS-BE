@@ -73,7 +73,7 @@ bash backend/start.sh
 2. **임무 관제**에서 지도 위 목표점을 지정하거나 좌표와 고도를 입력합니다. 저장된 설정도 불러올 수 있습니다. 촬영을 확인하려면 **저장된 임무**의 **선박 촬영 테스트**를 사용하세요.
 3. **시뮬레이션 시작**을 누르면 `sea_mission` 월드가 열립니다. 기본 설정에서는 Gazebo 3D 창이 기체를 따라가며, 실행 파일을 준비한 PC에서는 QGroundControl도 열립니다. 준비 점검을 통과하면 PX4가 이륙합니다.
 4. 지도에서 실시간 위치와 경로를, 하단에서 고도·거리·비행 모드를 확인합니다. 기체 카메라 미리보기를 누르면 확대해서 볼 수 있습니다.
-5. 비행 중 **출발점으로 귀환**을 누르면 PX4에 귀환을 요청합니다. **시뮬레이션 종료**로 콘솔에서 시작한 시뮬레이션을 닫을 수 있습니다. **실행 이력**에서 각 임무의 진행 단계, 경로와 촬영 위치를 다시 봅니다.
+5. 기체는 목표점 주변을 순찰하며 대기합니다. **출발점으로 귀환**을 누르면 PX4에 수동 귀환을 요청합니다. **시뮬레이션 종료**로 콘솔에서 시작한 시뮬레이션을 닫을 수 있습니다. **실행 이력**에서 각 임무의 진행 단계, 경로와 촬영 위치를 다시 봅니다.
 
 QGroundControl은 기존 실행 파일이나 AppImage를 엽니다. 별도 경로는 `MARITIME_QGC`로 지정할 수 있습니다. 기압 센서 경고와 Qt Quick 경고에 사용한 수정본은 [QGroundControl 빌드 안내](backend/qgroundcontrol/README.md)를 참고하세요. 원격 터미널에서 화면 없이 실행할 때는 콘솔 시작 전에 `MARITIME_DESKTOP_VIEWS=0`을 지정할 수 있습니다.
 
@@ -301,3 +301,7 @@ docker_members=$(getent group docker | cut -d: -f4 || true)
 ```
 
 `bash -n "$HOME/.local/bin/maritime"`으로 구문을 확인하고 `~/.local/bin/maritime status`를 실행하세요. 두 명령이 통과하면 README의 **콘솔 실행** 단계부터 진행합니다.
+
+## 검증 보고서
+
+[웹 관제와 시뮬레이션 검증 보고서](report-assets/project-report-ko.txt)와 [소프트웨어 구성도](report-assets/figure-01-software-concept-diagram.png), [하드웨어 구성도](report-assets/figure-02-hardware-concept-diagram.png)를 참고하세요.
