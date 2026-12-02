@@ -15,7 +15,7 @@ from starlette.middleware.trustedhost import TrustedHostMiddleware
 from starlette.responses import StreamingResponse
 import uvicorn
 
-from .live_camera import display_preview_path, preview_path, preview_stream
+from .live_camera import display_preview_path, preview_stream, readable_preview_path
 
 
 RELAY_PORT_OFFSET = 1000
@@ -38,7 +38,7 @@ class ActiveCamera:
         if (not marked.is_absolute() or marked.name != key or directory.name != key
                 or directory.parent != self.runs or not directory.is_dir()):
             return False, None, False
-        full = preview_path(directory)
+        full = readable_preview_path(directory)
         if self.display:
             compact = display_preview_path(full)
             try:

@@ -8,12 +8,12 @@
   <title>ALT · Maritime Surveillance UAS</title>
   <link rel="preload" href="/static/alt/patrol-wooded-island.webp?v=coast-wider" as="image" type="image/webp">
   <link rel="preload" href="/static/alt/patrol-city-port.webp" as="image" type="image/webp">
-  <link rel="stylesheet" href="/static/style.css?v=alt-camera-display">
+  <link rel="stylesheet" href="/static/style.css?v=alt-patrol-detections">
   <link rel="stylesheet" href="/static/training.css?v=alt-productivity">
   <link rel="stylesheet" href="/static/captures.css?v=alt-workflow-polish">
   <link rel="stylesheet" href="/static/records.css?v=alt-productivity">
   <link rel="icon" href="/static/alt/emblem.png" type="image/png">
-  <script src="/static/console.js?v=alt-patrol-pixels" type="module"></script>
+  <script src="/static/console.js?v=alt-patrol-detections" type="module"></script>
 </head>
 <body>
   <div class="workspace-scene" aria-hidden="true">
@@ -138,6 +138,7 @@
           </span>
           <span id="flight-camera-screen" class="flight-camera-screen">
             <canvas id="flight-camera-image" role="img" aria-label="Gazebo 탑재 짐벌 카메라 영상" hidden></canvas>
+            <canvas id="flight-camera-detections" aria-hidden="true" hidden></canvas>
             <span id="flight-camera-status" class="flight-camera-status" role="status">카메라 연결 중</span>
           </span>
         </button>

@@ -1,14 +1,17 @@
 const ZOOM = 1.10;
 const POSE_MARKER = 0x414c5431; // ALT1, stored immediately after JPEG SOI.
 
-export function readCameraPose(data) {
-  if (data.length < 22) return null;
+export function readCameraMetadata(data) {
+  if (data.length < 22) return { pose: null, sourceTime: null };
   const view = new DataView(data.buffer, data.byteOffset, data.byteLength);
-  if (view.getUint32(0) !== 0xffd8ffef || view.getUint32(6) !== POSE_MARKER) return null;
+  if (view.getUint32(0) !== 0xffd8ffef || view.getUint32(6) !== POSE_MARKER) {
+    return { pose: null, sourceTime: null };
+  }
   const size = view.getUint16(4);
-  if (size < 18 || size + 4 > data.length) return null;
+  if (size < 18 || size + 4 > data.length) return { pose: null, sourceTime: null };
   const roll = view.getFloat32(10), pitch = view.getFloat32(14);
-  return Number.isFinite(roll) && Number.isFinite(pitch) ? { roll, pitch } : null;
+  const pose = Number.isFinite(roll) && Number.isFinite(pitch) ? { roll, pitch } : null;
+  return { pose, sourceTime: size >= 22 ? view.getUint32(22) : null };
 }
 
 export function createCameraStabilizer(canvas) {

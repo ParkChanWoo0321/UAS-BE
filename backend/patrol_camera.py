@@ -2,21 +2,24 @@
 
 import argparse
 from datetime import datetime, timezone
+from functools import cache, partial
 import json
+from math import isfinite
 import os
 from pathlib import Path
 import select
 import sys
 import tempfile
 import time
+from typing import NamedTuple
 from uuid import uuid4
 
 import cv2
 
 if __package__:
-    from .detection_settings import BOAT_CONFIDENCE, BOAT_IMAGE_SIZE
+    from .detection_settings import BOAT_CONFIDENCE, BOAT_IMAGE_SIZE, DETECTIONS_NAME
 else:
-    from detection_settings import BOAT_CONFIDENCE, BOAT_IMAGE_SIZE
+    from detection_settings import BOAT_CONFIDENCE, BOAT_IMAGE_SIZE, DETECTIONS_NAME
 
 
 VIDEO_FPS = 8
@@ -24,6 +27,28 @@ HIGH_QUALITY_VIDEO_FPS = 24
 VIDEO_SECONDS = 5
 CAPTURE_INTERVAL = 12
 POSITION_TIMEOUT = 4
+INFERENCE_INTERVAL = 0.7
+HIGH_QUALITY_INFERENCE_INTERVAL = 0.1
+HIGH_QUALITY_RECORDING_INFERENCE_INTERVAL = 0.25
+
+
+class BoatDetections(NamedTuple):
+    scores: list[float]
+    boxes: list[dict]
+
+
+def normalized_boxes(bounds, confidence):
+    boxes = []
+    for coords, score in zip(bounds, confidence):
+        if not all(isfinite(value) for value in coords):
+            continue
+        if score is not None and (not isfinite(score) or not 0 <= score <= 1):
+            continue
+        x1, y1, x2, y2 = (min(1.0, max(0.0, value)) for value in coords)
+        if x1 < x2 and y1 < y2:
+            boxes.append({"x": x1, "y": y1, "width": x2 - x1, "height": y2 - y1,
+                          "confidence": score})
+    return boxes
 
 
 class PatrolState:
@@ -58,6 +83,36 @@ def write_json(path, data):
     pending = path.with_suffix(".tmp")
     pending.write_text(json.dumps(data, allow_nan=False), encoding="utf-8")
     pending.replace(path)
+
+
+class DetectionPreview:
+    def __init__(self, status_file):
+        self.path = status_file.with_name(DETECTIONS_NAME) if status_file else None
+        self.published = True
+        self.clear()
+
+    def publish(self, source_ns, received, boxes):
+        if not self.path:
+            return
+        try:
+            write_json(self.path, {
+                "source_ms": source_ns // 1_000_000 % (1 << 32) if source_ns > 0 else None,
+                "received_ms": int(received * 1000),
+                "boxes": boxes,
+            })
+            self.published = True
+        except OSError:
+            # A live overlay must not stop capture if its metadata cannot be written.
+            self.clear()
+
+    def clear(self):
+        if not self.path or not self.published:
+            return
+        try:
+            self.path.unlink(missing_ok=True)
+            self.published = False
+        except OSError:
+            pass
 
 
 class CaptureStatus:
@@ -264,12 +319,16 @@ def boat_detector(weights, *, high_quality=False):
             model.to(device)
             result = model.predict(image, classes=boats, conf=BOAT_CONFIDENCE,
                                    imgsz=BOAT_IMAGE_SIZE, device=device, verbose=False)[0]
-        boxes = result.boxes.conf.tolist()
-        if boxes:
+        scores = result.boxes.conf.tolist()
+        if scores:
             if fallback is not None:
                 fallback.previous = ()
-            return boxes
-        return fallback.detect(image) if fallback is not None else []
+            return BoatDetections(scores, normalized_boxes(result.boxes.xyxyn.tolist(), scores))
+        matched = fallback.detect(image) if fallback is not None else []
+        height, width = image.shape[:2]
+        bounds = [(x1 / width, y1 / height, x2 / width, y2 / height) for x1, y1, x2, y2 in matched]
+        # The archive uses zero for image-rule sightings. The preview has no confidence to display.
+        return BoatDetections([0.0] * len(matched), normalized_boxes(bounds, [None] * len(matched)))
 
     return detect
 
@@ -280,8 +339,6 @@ def capture(directory, weights, detector_factory=None, *, status_file=None, pref
     from rclpy.qos import QoSProfile, ReliabilityPolicy
     from sensor_msgs.msg import Image
 
-    from functools import partial
-
     if not high_quality:
         cv2.setNumThreads(1)
     if detector_factory is None:
@@ -289,6 +346,7 @@ def capture(directory, weights, detector_factory=None, *, status_file=None, pref
     state = PatrolState()
     archive = CaptureArchive(directory, high_quality=high_quality)
     status = CaptureStatus(status_file)
+    preview = DetectionPreview(status_file)
     detect = None
     if preflight:
         import numpy as np
@@ -328,11 +386,13 @@ def capture(directory, weights, detector_factory=None, *, status_file=None, pref
             if state.closed:
                 break
             if state.interrupted:
+                preview.clear()
                 status.finished(archive_call(archive.finish))
                 state.interrupted = False
             frame, latest = latest, None
             if frame is None:
                 if position is not None and time.monotonic() - last_frame_at >= POSITION_TIMEOUT:
+                    preview.clear()
                     status.report("camera_waiting")
                 continue
             message, received = frame
@@ -357,22 +417,35 @@ def capture(directory, weights, detector_factory=None, *, status_file=None, pref
             if position is None:
                 continue
             last_frame_at = time.monotonic()
-            stamp = message.header.stamp.sec + message.header.stamp.nanosec / 1e9 or received
+            source_ns = message.header.stamp.sec * 1_000_000_000 + message.header.stamp.nanosec
+            stamp = source_ns / 1_000_000_000 or received
             if stamp < last_stamp:
+                preview.clear()
                 status.finished(archive_call(archive.finish))
                 archive.next_capture = 0
+                next_inference = 0
             if stamp == last_stamp:
                 continue
             last_stamp = stamp
             status.counts["frames"] += 1
             status.report()
-            if archive.writer is None and (stamp < archive.next_capture or time.monotonic() < next_inference):
+            recording = archive.writer is not None
+            can_archive = not recording and stamp >= archive.next_capture
+            infer = (can_archive or preview.path is not None) and time.monotonic() >= next_inference
+            if not recording and not infer:
                 continue
-            if archive.writer is not None:
-                read_image = partial(bridge.imgmsg_to_cv2, message, desired_encoding="bgr8")
+            # The recorder and detector can use the same conversion without altering the raw image.
+            read_image = cache(partial(bridge.imgmsg_to_cv2, message, desired_encoding="bgr8"))
+            if recording:
                 status.finished(archive_call(archive.record, read_image, stamp))
+            if not infer:
                 continue
-            image = bridge.imgmsg_to_cv2(message, desired_encoding="bgr8")
+            image = read_image()
+            inference_interval = INFERENCE_INTERVAL
+            if high_quality:
+                inference_interval = (
+                    HIGH_QUALITY_RECORDING_INFERENCE_INTERVAL if recording else HIGH_QUALITY_INFERENCE_INTERVAL
+                )
             try:
                 if status.stage == "camera_waiting":
                     status.report("analyzing")
@@ -380,14 +453,19 @@ def capture(directory, weights, detector_factory=None, *, status_file=None, pref
                     detect = detector_factory(weights)
                 detections = detect(image)
             finally:
-                next_inference = time.monotonic() + (0.1 if high_quality else 0.7)
+                next_inference = time.monotonic() + inference_interval
+            scores, boxes = detections if isinstance(detections, BoatDetections) else (detections, [])
             status.counts["analyses"] += 1
-            status.counts["detections"] += bool(detections)
-            if not detections:
-                status.report("no_detection")
+            status.counts["detections"] += bool(scores)
             # The run may have left patrol while inference was running.
-            if detections and state.refresh() is not None and not state.interrupted and received >= time.time() - POSITION_TIMEOUT:
-                recording = archive_call(archive.start, image, stamp, received, position, detections)
+            if state.refresh() is None or state.interrupted or received < time.time() - POSITION_TIMEOUT:
+                preview.clear()
+                continue
+            preview.publish(source_ns, received, boxes)
+            if can_archive and not scores:
+                status.report("no_detection")
+            if can_archive and scores:
+                recording = archive_call(archive.start, image, stamp, received, position, scores)
                 status.counts["photos"] += 1
                 if recording:
                     status.report("recording")
@@ -398,6 +476,7 @@ def capture(directory, weights, detector_factory=None, *, status_file=None, pref
             status.report("camera_error")
         raise
     finally:
+        preview.clear()
         try:
             status.finished(archive_call(archive.finish))
         finally:

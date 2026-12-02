@@ -3,6 +3,7 @@
 import asyncio
 from base64 import b64encode
 from collections import deque
+import json
 from math import asin, atan2, hypot, isfinite
 import os
 from pathlib import Path
@@ -18,6 +19,8 @@ HIGH_QUALITY_FPS = 30
 HIGH_QUALITY_POLL_INTERVAL = 1 / 120
 DISPLAY_SIZE = (1024, 576)
 FRAME_TIMEOUT = 2.5
+DETECTION_POLL_INTERVAL = 0.10
+DETECTION_MAX_AGE_MS = 1800
 CAMERA_IMU_TOPIC = "/world/sea_mission/model/standard_vtol_gimbal_0/link/camera_link/sensor/camera_imu/imu"
 IMU_MATCH_NS = 12_000_000
 
@@ -59,9 +62,11 @@ class CameraOrientation:
 
 def _write_jpeg(path, jpeg, angles, source_stamp):
     data = memoryview(jpeg).cast("B")
-    if angles is None or data[:2] != b"\xff\xd8":
+    if data[:2] != b"\xff\xd8":
         path.write_bytes(data)
         return
+    if angles is None:
+        angles = (float("nan"),) * 3
     simulated_ms = (source_stamp // 1_000_000) % (1 << 32)
     marker = struct.pack(">2sH4s3fI", b"\xff\xef", 22, b"ALT1", *angles, simulated_ms)
     with path.open("wb") as frame:
@@ -94,6 +99,23 @@ def preview_path(log_dir):
     if root:
         return Path(root) / f"{directory.name}-{FRAME_NAME}"
     return directory / FRAME_NAME
+
+
+def readable_preview_path(log_dir):
+    directory = Path(log_dir)
+    preferred = preview_path(directory)
+    local = directory / FRAME_NAME
+    # A Docker launcher can write to the shared run directory without the host's RAM path.
+    if preferred != local:
+        try:
+            age = time.time_ns() - preferred.stat().st_mtime_ns
+            if 0 <= age < FRAME_TIMEOUT * 1_000_000_000:
+                return preferred
+        except OSError:
+            pass
+        if local.is_file():
+            return local
+    return preferred
 
 
 def display_preview_path(full_path):
@@ -158,6 +180,35 @@ async def preview_stream(simulator, run_id):
         yield struct.pack(">QI", timestamp or 0, len(jpeg) if jpeg else 0)
         if jpeg:
             yield jpeg
+
+
+def _read_detections(path):
+    try:
+        detection = json.loads(path.read_bytes())
+        received = detection["received_ms"]
+        if type(received) is int and 0 <= time.time_ns() // 1_000_000 - received < DETECTION_MAX_AGE_MS:
+            return detection
+    except (KeyError, OSError, TypeError, ValueError):
+        pass
+    return None
+
+
+async def detection_events(simulator, run_id):
+    previous = None
+    yield b": detections\n\n"
+    while True:
+        active, path = simulator.camera_detections(run_id)
+        if not active:
+            yield b"event: ended\ndata: ended\n\n"
+            return
+        detection = await asyncio.to_thread(_read_detections, path) if path is not None else None
+        if detection != previous:
+            previous = detection
+            if detection is None:
+                detection = {"source_ms": None, "received_ms": time.time_ns() // 1_000_000, "boxes": []}
+            message = json.dumps(detection, separators=(",", ":"))
+            yield f"data: {message}\n\n".encode("ascii")
+        await asyncio.sleep(DETECTION_POLL_INTERVAL)
 
 
 def publish_preview(output, topic, *, high_quality=False):

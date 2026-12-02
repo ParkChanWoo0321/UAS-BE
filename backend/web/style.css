@@ -622,10 +622,14 @@ dialog form > .actions { justify-content: flex-end; }
   overflow: hidden; background: #07121f; color: #c4d3e6;
 }
 .flight-camera-screen canvas { position: absolute; width: 100%; height: 100%; object-fit: contain; }
+#flight-camera-detections { pointer-events: none; }
 .flight-camera-status { font-size: 12px; }
 .flight-camera-screen[data-live="true"] .flight-camera-status {
   position: absolute; top: 8px; left: 8px; display: inline-flex; align-items: center;
   gap: 5px; padding: 3px 7px; border-radius: 5px; background: #07121fe6; color: #dafff4;
+}
+.flight-camera-screen[data-detecting="true"] .flight-camera-status {
+  top: auto; left: auto; right: 8px; bottom: 8px;
 }
 .flight-camera-screen[data-live="true"] .flight-camera-status::before {
   content: ""; width: 6px; height: 6px; border-radius: 50%; background: #8aebc9;
@@ -662,6 +666,9 @@ dialog.flight-camera-dialog {
 .flight-camera-viewer .flight-camera-status { font-size: 13px; }
 .flight-camera-viewer .flight-camera-screen[data-live="true"] .flight-camera-status {
   top: 12px; left: 12px; gap: 7px; padding: 4px 9px;
+}
+.flight-camera-viewer .flight-camera-screen[data-detecting="true"] .flight-camera-status {
+  top: auto; left: auto; right: 12px; bottom: 12px;
 }
 
 @keyframes view-appear {

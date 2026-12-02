@@ -3,7 +3,7 @@ import { createMapControls } from "./map-controls.js?v=alt-live-motion";
 import { createMissionControls } from "./missions.js?v=alt-productivity";
 import { renderCaptureStatus } from "./capture-status.js?v=alt-desktop-review";
 import { phases, goodPhases, badPhases } from "./run-status.js?v=alt-run-records";
-import { createFlightCamera } from "./live-camera.js?v=alt-patrol-pixels";
+import { createFlightCamera } from "./live-camera.js?v=alt-patrol-detections";
 
 const byId = (id) => document.getElementById(id);
 const mission = byId("mission");

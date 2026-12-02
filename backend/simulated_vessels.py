@@ -4,14 +4,14 @@ import cv2
 import numpy as np
 
 
-def hull_centres(image):
+def hulls(image):
     hsv = cv2.cvtColor(image, cv2.COLOR_BGR2HSV)
     red = cv2.inRange(hsv, (0, 66, 44), (23, 255, 255))
     red |= cv2.inRange(hsv, (169, 66, 44), (179, 255, 255))
     red = cv2.morphologyEx(red, cv2.MORPH_CLOSE, cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (5, 5)))
     water = cv2.inRange(hsv, (80, 29, 38), (128, 255, 245))
     height, width = red.shape
-    centres = []
+    detections = []
     for contour in cv2.findContours(red, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)[0]:
         if not 25 <= cv2.contourArea(contour) <= width * height * .14:
             continue
@@ -27,8 +27,8 @@ def hull_centres(image):
         outside = window.size - w * h
         surrounding = np.count_nonzero(window) - np.count_nonzero(window[margin:margin+h, margin:margin+w])
         if surrounding >= .70 * outside:
-            centres.append(centre)
-    return centres
+            detections.append((centre, (x, y, x + w, y + h)))
+    return detections
 
 
 class SimulatedVessels:
@@ -36,10 +36,11 @@ class SimulatedVessels:
         self.previous = ()
 
     def detect(self, image):
-        current = hull_centres(image)
+        current = hulls(image)
         radius_squared = (min(image.shape[:2]) * .23) ** 2
-        matches = sum(any((x - px) ** 2 + (y - py) ** 2 <= radius_squared for px, py in self.previous)
-                      for x, y in current)
-        self.previous = current
-        # Zero denotes an image-rule sighting, which has no YOLO confidence.
-        return [0.0] * matches
+        matches = [
+            bounds for (x, y), bounds in current
+            if any((x - px) ** 2 + (y - py) ** 2 <= radius_squared for px, py in self.previous)
+        ]
+        self.previous = [centre for centre, _ in current]
+        return matches

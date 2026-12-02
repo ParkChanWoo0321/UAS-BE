@@ -1,2 +1,3 @@
 BOAT_CONFIDENCE = 0.45
 BOAT_IMAGE_SIZE = 640
+DETECTIONS_NAME = "patrol-detections.json"

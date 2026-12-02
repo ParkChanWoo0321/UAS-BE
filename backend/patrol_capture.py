@@ -7,6 +7,8 @@ import sqlite3
 import subprocess
 import time
 
+from .detection_settings import DETECTIONS_NAME
+
 
 LOG = logging.getLogger(__name__)
 CAMERA = Path(__file__).with_name("patrol_camera.py").resolve()
@@ -191,15 +193,21 @@ class PatrolCapture:
         process, self.process = self.process, None
         if process is None:
             return
-        process.stdin.close()
-        if process.poll() is not None:
-            return
         try:
-            process.wait(timeout=8 if self.high_quality else 2)
-        except subprocess.TimeoutExpired:
-            process.terminate()
+            process.stdin.close()
+            if process.poll() is not None:
+                return
             try:
-                process.wait(timeout=1)
+                process.wait(timeout=8 if self.high_quality else 2)
             except subprocess.TimeoutExpired:
-                process.kill()
-                process.wait()
+                process.terminate()
+                try:
+                    process.wait(timeout=1)
+                except subprocess.TimeoutExpired:
+                    process.kill()
+                    process.wait()
+        finally:
+            try:
+                self.status_file.with_name(DETECTIONS_NAME).unlink(missing_ok=True)
+            except OSError:
+                LOG.debug("Could not remove patrol detection preview for run %s", self.run_id, exc_info=True)

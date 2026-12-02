@@ -1,4 +1,4 @@
-import { loadTargetFromRun } from "./app.js?v=alt-patrol-pixels";
+import { loadTargetFromRun } from "./app.js?v=alt-patrol-detections";
 
 const routes = {
   home: ["home", "home-tab", "home-title", "Maritime Surveillance UAS"],

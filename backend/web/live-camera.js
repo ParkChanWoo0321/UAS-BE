@@ -1,4 +1,5 @@
-import { createCameraStabilizer, readCameraPose } from "./camera-stabilization.js?v=alt-orbit-smooth";
+import { createCameraStabilizer, readCameraMetadata } from "./camera-stabilization.js?v=alt-patrol-detections";
+import { createDetectionOverlay, detectionSample, matchingDetection } from "./camera-detections.js?v=alt-patrol-detections";
 
 const MAX_FRAME_AGE_MS = 2500;
 const FRAME_HEADER_SIZE = 12;
@@ -15,6 +16,7 @@ const MAX_CONCURRENT_DECODES = 2;
 const MAX_CAMERA_WIDTH = 3840;
 const DISPLAY_CAMERA_WIDTH = 1024;
 const RELAY_PORT_OFFSET = 1000;
+const MAX_DETECTION_SAMPLES = 20;
 
 async function requestCameraStream(id, key, variant, signal) {
   const options = { signal, cache: "no-store" };
@@ -86,7 +88,8 @@ function readRawFrame(data) {
   const bytes = new Uint8ClampedArray(data.buffer, data.byteOffset + RAW_FRAME_HEADER_SIZE, length);
   const roll = header.getFloat32(8), pitch = header.getFloat32(12);
   return { pixels: new ImageData(bytes, width, height),
-           pose: Number.isFinite(roll) && Number.isFinite(pitch) ? { roll, pitch } : null };
+           pose: Number.isFinite(roll) && Number.isFinite(pitch) ? { roll, pitch } : null,
+           sourceTime: header.getUint32(16) };
 }
 
 export function createFlightCamera(mission) {
@@ -100,6 +103,7 @@ export function createFlightCamera(mission) {
   const stabilizer = createCameraStabilizer(image);
   const canvasContext = image.getContext("2d", { alpha: false });
   const status = byId("flight-camera-status");
+  const overlay = createDetectionOverlay(byId("flight-camera-detections"), image);
   const allowMotion = window.matchMedia("(prefers-reduced-motion: no-preference)");
   let stream = null;
   let streamVariant = null;
@@ -119,8 +123,17 @@ export function createFlightCamera(mission) {
   let lastPresentationTime = -Infinity;
   let frameExpiry = null;
   let viewWidth = 0;
+  let viewHeight = 0;
+  let detectionStream = null;
+  let visibleFrame = null;
+  let visibleDetection = null;
+  let detectionCount = 0;
+  let detectionExpiry = null;
+  const detectionSamples = [];
   new ResizeObserver(([entry]) => {
     viewWidth = entry.contentRect.width;
+    viewHeight = entry.contentRect.height;
+    paintDetections();
     sync();
   }).observe(screen);
 
@@ -209,7 +222,57 @@ export function createFlightCamera(mission) {
     readyFrames.length = 0;
   }
 
+  function paintDetections() {
+    const sample = visibleFrame ? matchingDetection(detectionSamples, visibleFrame) : null;
+    detectionCount = overlay.paint(sample, viewWidth, viewHeight);
+    if (sample !== visibleDetection) {
+      visibleDetection = sample;
+      clearTimeout(detectionExpiry);
+      detectionExpiry = detectionCount ? setTimeout(() => {
+        paintDetections();
+        if (screen.dataset.live === "true") showStatus(liveLabel, true);
+      }, Math.max(0, sample.expires - Date.now())) : null;
+    }
+  }
+
+  function stopDetections() {
+    detectionStream?.close();
+    detectionStream = null;
+    detectionSamples.length = 0;
+    paintDetections();
+  }
+
+  function listenForDetections() {
+    if (detectionStream) return;
+    const connection = new EventSource(`/api/runs/${activeRun}/camera/detections`);
+    detectionStream = connection;
+    connection.addEventListener("message", event => {
+      if (connection !== detectionStream) return;
+      try {
+        const sample = detectionSample(JSON.parse(event.data));
+        if (!sample || sample.timestamp <= (detectionSamples.at(-1)?.timestamp ?? 0)) return;
+        detectionSamples.push(sample);
+        while (detectionSamples.length > 1 && (detectionSamples.length > MAX_DETECTION_SAMPLES
+          || detectionSamples[0].expires <= Date.now())) detectionSamples.shift();
+        paintDetections();
+        if (screen.dataset.live === "true") showStatus(liveLabel, true);
+      } catch {
+        // Invalid observations should not interrupt the camera stream.
+      }
+    });
+    connection.addEventListener("ended", () => {
+      if (connection !== detectionStream) return;
+      connection.close();
+      detectionSamples.length = 0;
+      paintDetections();
+      if (screen.dataset.live === "true") showStatus(liveLabel, true);
+    });
+  }
+
   function showStatus(text, live = false) {
+    const detecting = live && detectionCount > 0;
+    if (detecting) text = `실시간 · 선박 ${detectionCount}척 감지`;
+    if (screen.dataset.detecting !== String(detecting)) screen.dataset.detecting = String(detecting);
     if (status.textContent !== text) status.textContent = text;
     if (screen.dataset.live !== String(live)) screen.dataset.live = String(live);
     if (image.hidden === live) image.hidden = !live;
@@ -217,6 +280,8 @@ export function createFlightCamera(mission) {
       clearTimeout(frameExpiry);
       frameExpiry = null;
       lastPresented = 0;
+      visibleFrame = null;
+      paintDetections();
       clearFrameQueue();
       delete image.dataset.frameTimestamp;
       stabilizer.reset();
@@ -276,6 +341,8 @@ export function createFlightCamera(mission) {
       else canvasContext.drawImage(bitmap, 0, 0);
       stabilizer.present(frame.pose, frame.timestamp);
       lastPresented = frame.timestamp;
+      visibleFrame = { timestamp: frame.timestamp, sourceTime: frame.sourceTime };
+      paintDetections();
       image.dataset.frameTimestamp = String(frame.timestamp);
       showStatus(liveLabel, true);
       clearTimeout(frameExpiry);
@@ -316,7 +383,7 @@ export function createFlightCamera(mission) {
       if (stream !== frame.connection || frame.timestamp <= lastPresented || !frameIsFresh(frame.timestamp)
         || sourceTimes.at(-1) - frame.timestamp > MAX_PLAYBACK_AGE_MS) return;
       queueReadyFrame({ bitmap, timestamp: frame.timestamp, connection: frame.connection,
-                        pose: readCameraPose(frame.data) });
+                        ...readCameraMetadata(frame.data) });
       bitmap = null;
     } catch {
       // The camera was closed or the frame could not be decoded.
@@ -368,10 +435,12 @@ export function createFlightCamera(mission) {
     if (!activeRun || mission.hidden || document.hidden) {
       stream?.abort();
       stream = null;
+      stopDetections();
       showStatus("카메라 연결 중");
       if (dialog.open && (!activeRun || mission.hidden)) dialog.close();
       return;
     }
+    listenForDetections();
     const pixels = displayPixels();
     const variant = pixels > 0 && pixels <= DISPLAY_CAMERA_WIDTH ? "display" : "full";
     if (stream && streamVariant === variant) return;
@@ -412,6 +481,7 @@ export function createFlightCamera(mission) {
       }
       stream?.abort();
       stream = null;
+      stopDetections();
       activeRun = id;
       cameraKey = key;
       showStatus("카메라 연결 중");

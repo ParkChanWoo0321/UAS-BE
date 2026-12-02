@@ -15,7 +15,8 @@ import time
 import pymysql
 
 from .desktop_views import open_gazebo_view, open_ground_control, stop_ground_control
-from .live_camera import preview_path
+from .detection_settings import DETECTIONS_NAME
+from .live_camera import preview_path, readable_preview_path
 from .patrol_capture import CAPTURE_CHECKS, CapturePreparationError, PatrolCapture
 from .runtime_paths import resolve_launcher
 from .sim_runtime import GAZEBO_LOCAL_IP
@@ -146,8 +147,18 @@ class Simulator:
             if not run or run["id"] != run_id or not run["active"] or self.stop_requested.is_set():
                 return False, None, False
             preflight = (run.get("telemetry") or {}).get("preflight") or {}
-            path = preview_path(run["log_dir"]) if run["log_dir"] else None
-            return True, path, preflight.get("hardware_camera", False)
+            log_dir = run["log_dir"]
+        path = readable_preview_path(log_dir) if log_dir else None
+        return True, path, preflight.get("hardware_camera", False)
+
+    def camera_detections(self, run_id):
+        with self.guard:
+            run = self.current
+            if not run or run["id"] != run_id or not run["active"] or self.stop_requested.is_set():
+                return False, None
+            if run["phase"] != "patrol" or not run["log_dir"]:
+                return True, None
+            return True, Path(run["log_dir"]) / DETECTIONS_NAME
 
     def map_position(self, run_id):
         with self.guard:

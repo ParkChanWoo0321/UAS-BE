@@ -17,7 +17,7 @@ from starlette.middleware.trustedhost import TrustedHostMiddleware
 from .capture_routes import create_capture_router
 from .capture_store import CaptureStore
 from .database import Database, korean_day
-from .live_camera import preview_events, preview_stream
+from .live_camera import detection_events, preview_events, preview_stream
 from .mission_area import CAPTURE_TEST_MISSION, TARGET_AREA, target_in_area
 from .mission_routes import create_mission_router
 from .mission_storage import MissionStore
@@ -165,6 +165,13 @@ def create_app(simulator=None, *, capture_directory=None):
     def live_camera_binary(run_id: Annotated[int, PathParam(gt=0, le=2**64 - 1)]):
         return StreamingResponse(
             preview_stream(sim, run_id), media_type="application/octet-stream", headers={"Cache-Control": "no-store"},
+        )
+
+    @api.get("/api/runs/{run_id}/camera/detections")
+    def live_camera_detections(run_id: Annotated[int, PathParam(gt=0, le=2**64 - 1)]):
+        return StreamingResponse(
+            detection_events(sim, run_id), media_type="text/event-stream",
+            headers={"Cache-Control": "no-store"},
         )
 
     @api.get("/api/runs/{run_id}/position")
