@@ -165,15 +165,13 @@ body:is(:not([data-view]), [data-view="home"]) .app-header {
 .brand-emblem img {
   filter: drop-shadow(0 0 4px #b3d4ff6b) brightness(1.09);
 }
-.brand { display: inline-flex; justify-self: start; align-items: center; gap: 8px; min-width: 0; max-width: 100%; color: var(--header-ink); font: 700 26px "Space Grotesk", sans-serif; text-decoration: none; }
+.brand { display: inline-flex; justify-self: start; align-items: center; gap: 8px; min-width: 0; max-width: 100%; color: var(--header-ink); text-decoration: none; }
 .brand-emblem { display: grid; place-items: center; flex: none; width: 50px; height: 44px; }
 .brand-emblem img { width: 50px; height: auto; transition: scale var(--motion-standard) var(--motion-ease); }
-.brand-name { display: grid; gap: 2px; min-width: 0; }
-.brand-wordmark { line-height: 1; }
-.brand-tagline {
-  color: var(--header-muted);
-  font: 700 clamp(8px, .7vw, 10px)/1.2 "Space Grotesk", sans-serif;
-  letter-spacing: .035em;
+.brand-wordmark {
+  min-width: 0;
+  font: 700 clamp(14px, 1.35vw, 20px)/1.15 "Space Grotesk", sans-serif;
+  overflow-wrap: anywhere;
 }
 .workspace-tabs { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; }
 .workspace-tabs a { position: relative; display: grid; min-height: 45px; place-items: center; border: 1px solid transparent; border-radius: 9px; color: var(--header-muted); font-weight: 500; text-decoration: none; white-space: nowrap; transition: background-color var(--motion-fast), border-color var(--motion-fast), color var(--motion-fast); }
@@ -289,22 +287,18 @@ body:is(:not([data-view]), [data-view="home"]) .workspace-scene { display: none;
   left: 73.63%; top: 34.1%;
   width: 1.48%;
   aspect-ratio: .9;
-  display: grid;
-  grid-template-rows: minmax(0, 3fr) minmax(0, 1fr);
-  gap: 3%;
   translate: -50% -50%;
   transform: skewX(-14deg) rotate(5deg);
   opacity: .95;
   mix-blend-mode: multiply;
 }
-.patrol-tail-mark::before, .patrol-tail-mark::after {
+.patrol-tail-mark::before {
+  display: block;
+  height: 72.75%;
   content: "";
-  background: url("alt/alt-logo-source.png") no-repeat;
+  background: url("alt/alt-logo-source.png") 50.234% 37.101% / 264.615% 181.56% no-repeat;
   filter: brightness(1.065) contrast(1.08);
 }
-/* Two crops of the supplied artwork, ending above the organization name. */
-.patrol-tail-mark::before { background-size: 264.615% 181.56%; background-position: 50.234% 37.101%; }
-.patrol-tail-mark::after { background-size: 393.143% 936.585%; background-position: 50.585% 80.466%; }
 .home-workspace::after { position: absolute; inset: 0; content: ""; pointer-events: none; }
 .home-workspace::after { z-index: -1; background: linear-gradient(90deg, #081827a8 0%, #0b1b2da6 32%, #0b1b2d50 61%, #102a3c08 100%); }
 .home-copy h1 {
@@ -778,7 +772,8 @@ dialog.flight-camera-dialog {
 }
 @media (max-width: 420px) {
   .app-header { padding-inline: 12px; gap: 0 8px; }
-  .brand { gap: 3px; font-size: 22px; }
+  .brand { gap: 3px; }
+  .brand-wordmark { font-size: 12px; }
   .brand-emblem, .brand-emblem img { width: 40px; }
   .connections { grid-template-columns: repeat(2, minmax(95px, auto)); }
   .connection-card { column-gap: 7px; }

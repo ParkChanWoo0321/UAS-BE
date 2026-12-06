@@ -1,7 +1,9 @@
 import { loadTargetFromRun } from "./app.js?v=alt-patrol-detections";
 
+const projectName = "Maritime Surveillance UAS";
+
 const routes = {
-  home: ["home", "home-tab", "home-title", "Maritime Surveillance UAS"],
+  home: ["home", "home-tab", "home-title", projectName],
   mission: ["mission", "mission-tab", "mission-title", "임무 관제"],
   "saved-missions": ["saved-missions", "mission-tab", "mission-library-title", "저장된 임무"],
   history: ["history", "mission-tab", "history-title", "실행 이력"],
@@ -50,7 +52,7 @@ function navigate() {
     } else link.removeAttribute("aria-current");
   }
   document.body.dataset.view = view;
-  document.title = "ALT · " + title;
+  document.title = route === "home" ? projectName : `${title} · ${projectName}`;
 
   if (view === "training") {
     const editor = byId("editor");
