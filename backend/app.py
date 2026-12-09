@@ -1,5 +1,5 @@
 import asyncio
-from contextlib import asynccontextmanager
+from contextlib import asynccontextmanager, suppress
 from datetime import date
 import logging
 import json
@@ -23,6 +23,7 @@ from .mission_routes import create_mission_router
 from .mission_storage import MissionStore
 from .schemas import Target
 from .simulator import ControlError, Simulator
+from .status_updates import StatusUpdates
 from .storage import RunStore
 from .training_routes import TrainingService, create_training_router
 
@@ -52,6 +53,12 @@ def create_app(simulator=None, *, capture_directory=None):
     sim = simulator or Simulator(runs, capture_directory=spool, capture_enabled=captures.is_enabled,
                                  capture_weights=training.current_weights)
 
+    def read_status():
+        return {**sim.snapshot(), "target_area": TARGET_AREA, "capture_test_mission": CAPTURE_TEST_MISSION,
+                "capture_enabled": captures.is_enabled()}
+
+    status_updates = StatusUpdates(read_status)
+
     @asynccontextmanager
     async def lifespan(_app):
         closing = asyncio.Event()
@@ -74,9 +81,13 @@ def create_app(simulator=None, *, capture_directory=None):
                     pass
 
         sync_task = asyncio.create_task(sync_captures())
+        status_task = asyncio.create_task(status_updates.watch())
         try:
             yield
         finally:
+            status_task.cancel()
+            with suppress(asyncio.CancelledError):
+                await status_task
             await asyncio.to_thread(sim.close)
             closing.set()
             await sync_task
@@ -125,9 +136,13 @@ def create_app(simulator=None, *, capture_directory=None):
         return RedirectResponse("/#training")
 
     @api.get("/api/status")
-    def state():
-        return {**sim.snapshot(), "target_area": TARGET_AREA, "capture_test_mission": CAPTURE_TEST_MISSION,
-                "capture_enabled": captures.is_enabled()}
+    async def state():
+        return await status_updates.refresh()
+
+    @api.get("/api/status/events")
+    async def status_events():
+        return StreamingResponse(status_updates.events(), media_type="text/event-stream",
+                                 headers={"Cache-Control": "no-store"})
 
     @api.get("/api/runs")
     def run_history(
@@ -148,11 +163,12 @@ def create_app(simulator=None, *, capture_directory=None):
         return detail
 
     @api.post("/api/runs", status_code=202, dependencies=[Depends(same_origin_control)])
-    def start(target: Target):
+    async def start(target: Target):
         if not target_in_area(target.north, target.east):
             raise HTTPException(422, "목표점을 지도에 표시된 임무 설정 범위 안에 지정해 주세요.")
-        captures.initialize()
-        return sim.start(target.model_dump())
+        await asyncio.to_thread(captures.initialize)
+        run = await asyncio.to_thread(sim.start, target.model_dump())
+        return {**run, "status": await status_updates.refresh()}
 
     @api.get("/api/runs/{run_id}/camera")
     def live_camera(run_id: Annotated[int, PathParam(gt=0, le=2**64 - 1)]):
@@ -192,14 +208,14 @@ def create_app(simulator=None, *, capture_directory=None):
         return StreamingResponse(updates(), media_type="text/event-stream", headers={"Cache-Control": "no-store"})
 
     @api.post("/api/runs/{run_id}/return", status_code=202, dependencies=[Depends(same_origin_control)])
-    def return_to_launch(run_id: int):
-        sim.return_to_launch(run_id)
-        return {"accepted": True}
+    async def return_to_launch(run_id: int):
+        await asyncio.to_thread(sim.return_to_launch, run_id)
+        return {"accepted": True, "status": await status_updates.refresh()}
 
     @api.post("/api/runs/{run_id}/stop", status_code=202, dependencies=[Depends(same_origin_control)])
-    def stop(run_id: int):
-        sim.stop(run_id)
-        return {"accepted": True}
+    async def stop(run_id: int):
+        await asyncio.to_thread(sim.stop, run_id)
+        return {"accepted": True, "status": await status_updates.refresh()}
 
     return api
 

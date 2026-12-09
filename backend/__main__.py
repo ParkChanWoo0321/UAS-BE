@@ -20,7 +20,7 @@ def main():
             logging.getLogger(__name__).warning("Could not start the camera relay", exc_info=True)
 
     try:
-        uvicorn.run("backend.app:app", host="127.0.0.1", port=port)
+        uvicorn.run("backend.app:app", host="127.0.0.1", port=port, timeout_graceful_shutdown=5)
     finally:
         if relay is not None and relay.poll() is None:
             relay.terminate()
