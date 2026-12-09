@@ -1,4 +1,4 @@
-import { loadTargetFromRun } from "./app.js?v=alt-patrol-detections";
+import { loadTargetFromRun } from "./app.js?v=status-events";
 
 const projectName = "Maritime Surveillance UAS";
 

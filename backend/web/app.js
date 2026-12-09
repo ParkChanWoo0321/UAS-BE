@@ -54,7 +54,7 @@ let mapLayoutDirty = true;
 let mapFrame = 0;
 let pendingMapControls = false;
 let busy = false;
-let revision = 0;
+let statusRevision = -1;
 let networkError = false;
 let actionError = "";
 let liveCaptureCount = 0;
@@ -556,26 +556,37 @@ function draw({ updateControls = true } = {}) {
   mapControls.setProjection(plot);
 }
 
-async function refresh() {
-  const request = ++revision;
+function receiveStatus(payload) {
+  if (!Number.isSafeInteger(payload.revision) || payload.revision < statusRevision) return false;
+  if (payload.revision === statusRevision && !networkError) return false;
+  statusRevision = payload.revision;
+  state = payload;
+  networkError = false;
+  render({ received: true });
+  return true;
+}
+
+function statusUnavailable() {
+  if (networkError) return;
+  networkError = true;
+  render();
+}
+
+async function loadStatus() {
   try {
     const response = await fetch("/api/status", { cache: "no-store" });
     if (!response.ok) throw new Error("HTTP status failed");
-    const payload = await response.json();
-    if (request !== revision) return;
-    state = payload;
-    networkError = false;
+    receiveStatus(await response.json());
   } catch {
-    if (request !== revision) return;
-    networkError = true;
+    if (!state) statusUnavailable();
   }
-  render({ received: !networkError });
 }
 
 async function post(path, payload) {
   if (busy) return;
   busy = true;
   let accepted = false;
+  let status;
   actionError = "";
   render();
   try {
@@ -586,11 +597,12 @@ async function post(path, payload) {
     const result = await response.json();
     if (!response.ok) throw new Error(typeof result.detail === "string" ? result.detail : "좌표와 고도를 확인해 주세요.");
     accepted = true;
+    status = result.status;
   } catch (error) {
     actionError = error.message || "시뮬레이션 요청을 처리하지 못했습니다.";
   } finally {
     busy = false;
-    await refresh();
+    if (!status || !receiveStatus(status)) render();
   }
   return accepted;
 }
@@ -652,8 +664,7 @@ const plotSize = new ResizeObserver(() => {
 plotSize.observe(canvas);
 for (const panel of Object.values(mapPanels)) plotSize.observe(panel);
 
-async function poll() {
-  await refresh();
-  window.setTimeout(poll, state?.run?.active ? 400 : 1100);
-}
-poll();
+loadStatus();
+const statusStream = new EventSource("/api/status/events");
+statusStream.onmessage = (event) => receiveStatus(JSON.parse(event.data));
+statusStream.onerror = statusUnavailable;
