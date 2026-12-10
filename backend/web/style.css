@@ -30,7 +30,7 @@
   --map-ink: #101e34;
   --radius: 14px;
   --patrol-scene: url("alt/patrol-wooded-island.webp?v=coast-wider");
-  --workspace-wash: linear-gradient(110deg, #0b182beb, #0d233bb8 54%, #0d274464);
+  --workspace-wash: linear-gradient(110deg, #0b182bdf, #0d233ba9 54%, #0d27445c);
   --workspace-panel: #142b42ec;
   --workspace-panel-shadow: 0 10px 28px #06132951;
   --header-height: 76px;
@@ -252,36 +252,35 @@ body[data-view="mission"] .operation-notice.past-run { display: block; }
   overflow: clip;
   min-height: 100vh;
   padding: calc(var(--header-height) + clamp(104px, 19.8vh, 260px)) var(--edge) 72px;
-  background: #102a3c;
   color: #fff;
 }
-.home-scene, .workspace-scene {
+.patrol-backdrop {
+  position: fixed;
+  z-index: -1;
   inset: 0;
   container-type: size;
+  overflow: clip;
   pointer-events: none;
 }
-.home-scene { position: absolute; z-index: -2; }
-.workspace-scene { position: fixed; z-index: -1; overflow: clip; }
-.workspace-scene::after { position: absolute; inset: 0; content: ""; background: var(--workspace-wash); }
-body:is(:not([data-view]), [data-view="home"]) .workspace-scene { display: none; }
+.patrol-backdrop::after { position: absolute; inset: 0; content: ""; background: var(--workspace-wash); }
+body:is(:not([data-view]), [data-view="home"]) .patrol-backdrop::after {
+  background: linear-gradient(90deg, #081827a8 0%, #0b1b2da6 32%, #0b1b2d50 61%, #102a3c08 100%);
+}
 .patrol-photo {
   position: absolute;
   left: 50%;
-  top: 0;
+  top: 50%;
   width: max(100cqw, 150cqh);
   aspect-ratio: 3 / 2;
-  translate: -50% 0;
-  background: var(--patrol-scene) center / cover no-repeat;
+  translate: -50% -50%;
 }
 .patrol-photo::before {
   position: absolute;
   inset: 0;
   content: "";
   background: url("alt/patrol-city-port.webp") left bottom / 188% 118% no-repeat;
-  mask-image: linear-gradient(90deg, #000 33%, transparent 53%);
   filter: saturate(1.18);
 }
-.home-scene-photo { top: 50%; translate: -50% -50%; }
 .patrol-tail-mark {
   position: absolute;
   left: 73.63%; top: 34.1%;
@@ -299,8 +298,6 @@ body:is(:not([data-view]), [data-view="home"]) .workspace-scene { display: none;
   background: url("alt/alt-logo-source.png") 50.234% 37.101% / 264.615% 181.56% no-repeat;
   filter: brightness(1.065) contrast(1.08);
 }
-.home-workspace::after { position: absolute; inset: 0; content: ""; pointer-events: none; }
-.home-workspace::after { z-index: -1; background: linear-gradient(90deg, #081827a8 0%, #0b1b2da6 32%, #0b1b2d50 61%, #102a3c08 100%); }
 .home-copy h1 {
   font: 700 clamp(34px, 4.17vw, 68px)/1.08 "Space Grotesk", sans-serif;
   letter-spacing: -.035em;
@@ -330,27 +327,6 @@ body:is(:not([data-view]), [data-view="home"]) .workspace-scene { display: none;
   width: 7px; height: 7px; margin-right: 2px; content: "";
   border: solid #d8ecff; border-width: 1.5px 1.5px 0 0; rotate: 45deg;
 }
-.home-camera-field {
-  position: absolute;
-  inset: 0;
-  filter: blur(1.5px);
-}
-.home-camera-field::before, .home-camera-field::after {
-  position: absolute;
-  content: "";
-}
-.home-camera-field::before {
-  inset: 0;
-  clip-path: polygon(62.7% 41.6%, 63.1% 41.6%, 69.8% 67.9%, 66.2% 70%, 60.5% 70%, 57.5% 67.9%);
-  --beam-light: linear-gradient(180deg, transparent 41%, #a8eaff5e 43%, #80d8f427 55%, #9de6ff3b 65%, #a9f2ff05 70%);
-  background: var(--beam-light);
-}
-.home-camera-field::after {
-  left: 63.5%; top: 67.9%; width: 15%; height: 6%;
-  translate: -50% -50%; rotate: -6deg;
-  background: radial-gradient(ellipse, #bcf2ff39 6%, #a6eaff1f 46%, transparent 73%);
-}
-
 .mission-workspace, .history-workspace {
   min-height: calc(100vh - var(--header-height));
   padding: 33px max(var(--edge), calc((100vw - 1240px) / 2)) 44px;
@@ -669,17 +645,9 @@ dialog.flight-camera-dialog {
   from { opacity: .78; }
   to { opacity: 1; }
 }
-@keyframes home-photo-settle {
-  from { scale: 1.035; }
-  to { scale: 1; }
-}
 @keyframes content-enter {
   from { opacity: .8; translate: 0 6px; }
   to { opacity: 1; translate: 0 0; }
-}
-@keyframes camera-sweep {
-  from { background-position: 0 34%, 0 0; }
-  to { background-position: 0 88%, 0 0; }
 }
 @keyframes status-ring {
   from { opacity: .8; scale: .68; }
@@ -699,15 +667,7 @@ dialog.flight-camera-dialog {
 }
 
 @media (prefers-reduced-motion: no-preference) {
-  .home-scene-photo { animation: home-photo-settle 1.25s var(--motion-ease); }
   .home-copy { animation: content-enter 420ms var(--motion-ease); }
-  .home-camera-field { animation: view-appear 520ms var(--motion-ease) 150ms both; }
-  .home-camera-field::before {
-    background-image: linear-gradient(transparent, #c1f1ff52, transparent), var(--beam-light);
-    background-size: 100% 13%, 100% 100%;
-    background-repeat: no-repeat;
-    animation: camera-sweep 1.4s ease-in-out 230ms both;
-  }
   :where(#mission, #saved-missions, #history, #run-detail, #captures, #training-dashboard, #training-history, #editor):not([hidden]) {
     animation: view-appear var(--motion-standard) var(--motion-ease);
   }

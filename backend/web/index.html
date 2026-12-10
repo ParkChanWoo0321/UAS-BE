@@ -8,17 +8,45 @@
   <title>Maritime Surveillance UAS</title>
   <link rel="preload" href="/static/alt/patrol-wooded-island.webp?v=coast-wider" as="image" type="image/webp">
   <link rel="preload" href="/static/alt/patrol-city-port.webp" as="image" type="image/webp">
-  <link rel="stylesheet" href="/static/style.css?v=maritime-wordmark">
+  <link rel="stylesheet" href="/static/style.css?v=patrol-shared-backdrop">
+  <link rel="stylesheet" href="/static/home-patrol.css?v=patrol-natural-rotors">
   <link rel="stylesheet" href="/static/training.css?v=alt-productivity">
   <link rel="stylesheet" href="/static/captures.css?v=alt-workflow-polish">
   <link rel="stylesheet" href="/static/records.css?v=alt-productivity">
   <link rel="icon" href="/static/alt/emblem.png" type="image/png">
-  <script src="/static/console.js?v=status-events" type="module"></script>
+  <script src="/static/console.js?v=patrol-matched-approach" type="module"></script>
 </head>
 <body>
-  <div class="workspace-scene" aria-hidden="true">
+  <div class="patrol-backdrop" role="img" aria-label="기체가 항구 앞을 지나는 어선을 발견하고 따라가며 촬영하는 예시 장면">
     <div class="patrol-photo">
-      <span class="patrol-tail-mark"></span>
+      <span class="patrol-water-motion" aria-hidden="true"><canvas></canvas></span>
+      <div class="patrol-traffic patrol-traffic-trawler" aria-hidden="true">
+        <span class="patrol-traffic-wake"><span class="patrol-foam-flow"></span></span>
+        <span class="patrol-traffic-hull"></span>
+      </div>
+      <div class="patrol-traffic patrol-traffic-coastal" aria-hidden="true">
+        <span class="patrol-traffic-wake"></span><span class="patrol-traffic-hull"></span>
+      </div>
+      <div class="patrol-motion" aria-hidden="true" hidden>
+        <span class="patrol-gimbal-beam"></span>
+        <div class="patrol-vessel">
+          <span class="patrol-wake"><span class="patrol-foam-flow"></span></span>
+          <span class="patrol-reflection"></span>
+          <span class="patrol-hull"></span>
+          <span class="patrol-reticle"></span>
+        </div>
+        <div class="patrol-aircraft">
+          <span class="patrol-airframe"></span>
+          <span class="patrol-wing-rotor patrol-wing-rotor--far-outboard"><span class="patrol-wing-blades"></span></span>
+          <span class="patrol-wing-rotor patrol-wing-rotor--far-inboard"><span class="patrol-wing-blades"></span></span>
+          <span class="patrol-wing-rotor patrol-wing-rotor--near-inboard"><span class="patrol-wing-blades"></span></span>
+          <span class="patrol-wing-rotor patrol-wing-rotor--near-outboard"><span class="patrol-wing-blades"></span></span>
+          <span class="patrol-cruise-propeller">
+            <span class="patrol-propeller-rotor"><span class="patrol-propeller-blades"></span></span>
+          </span>
+          <span class="patrol-tail-mark"></span>
+        </div>
+      </div>
     </div>
   </div>
   <a class="skip-link" href="#workspace">본문 바로가기</a>
@@ -52,12 +80,6 @@
       <a href="#history">실행 이력</a>
     </nav>
     <section id="home" class="home-workspace" aria-labelledby="home-title">
-      <div class="home-scene" role="img" aria-label="기체가 어선을 촬영하는 예시 장면">
-        <div class="patrol-photo home-scene-photo">
-          <span class="patrol-tail-mark" aria-hidden="true"></span>
-          <span class="home-camera-field" aria-hidden="true"></span>
-        </div>
-      </div>
       <div class="home-copy">
         <h1 id="home-title" lang="en" tabindex="-1">Maritime<br> Surveillance UAS</h1>
         <p>임무를 설정하고 비행 경로를 확인하세요.</p>

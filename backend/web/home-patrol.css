@@ -1,0 +1,525 @@
+.patrol-motion, .patrol-aircraft, .patrol-vessel, .patrol-gimbal-beam {
+  position: absolute;
+  inset: 0;
+}
+
+.patrol-motion[hidden], .patrol-water-motion {
+  display: none;
+}
+
+.patrol-water-motion {
+  position: absolute;
+  inset: 0;
+  overflow: clip;
+  /* Let the shared swell reach the shoreline while protecting the projecting pier. */
+  mask-image: linear-gradient(107deg, transparent 27%, #000 32.8%),
+    radial-gradient(ellipse 11% 7% at 27% 22%, transparent 75%, #000 115%),
+    linear-gradient(180deg, transparent 13%, #000 27%);
+  mask-composite: intersect;
+}
+
+.patrol-water-motion canvas {
+  display: none;
+  width: 100%;
+  height: 100%;
+  filter: saturate(1.18);
+}
+
+.patrol-water-motion[data-renderer="webgl"] canvas { display: block; }
+.patrol-water-motion[data-renderer="webgl"]::before,
+.patrol-water-motion[data-renderer="webgl"]::after { display: none; }
+body:not([data-view="home"]) .patrol-backdrop :is(.patrol-gimbal-beam, .patrol-reticle),
+.patrol-photo:has(> .patrol-water-motion[data-renderer="webgl"])
+  :is(.patrol-wake, .patrol-reflection, .patrol-traffic-wake) { display: none; }
+
+.patrol-water-motion::before, .patrol-water-motion::after {
+  position: absolute;
+  inset: 0;
+  background: url("alt/patrol-city-port.webp") left bottom / 188% 118% no-repeat;
+  filter: saturate(1.18);
+  content: "";
+}
+
+.patrol-water-motion::before {
+  mask-image: linear-gradient(157deg, #000 19%, #000a 49%, transparent 87%);
+  opacity: .39;
+  animation: patrol-water-swell 13.5s ease-in-out -3.1s infinite;
+}
+
+.patrol-water-motion::after {
+  mask-image: linear-gradient(157deg, transparent 24%, #0009 56%, #000 92%);
+  opacity: .34;
+  animation: patrol-water-cross-swell 20.6s ease-in-out -6.2s infinite;
+}
+
+@keyframes patrol-water-swell {
+  0%, 100% { transform: translate(-.75%, -.28%) scale(1.022); }
+  38% { transform: translate(.82%, .72%) scale(1.032); }
+  73% { transform: translate(-.52%, .43%) scale(1.024); }
+}
+
+@keyframes patrol-water-cross-swell {
+  0%, 100% { transform: translate(.6%, .3%) scale(1.021); }
+  43% { transform: translate(-.68%, -.75%) scale(1.028); }
+  76% { transform: translate(.54%, -.16%) scale(1.02); }
+}
+
+.patrol-gimbal-beam {
+  filter: blur(2px);
+  opacity: 0;
+}
+
+.patrol-gimbal-beam::before {
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(180deg, transparent 34%, #c2ebff3b 40%, #8acfea21 52%, #a4e5fc32 66%, transparent 71%);
+  clip-path: var(--beam-shape);
+  content: "";
+}
+
+.patrol-cruise-propeller {
+  --rotor-time: 340ms;
+  position: absolute;
+  left: 61.82%;
+  top: 39.90%;
+  width: 2.72%;
+  aspect-ratio: 1;
+  translate: -50% -50%;
+  rotate: -16deg;
+}
+
+.patrol-cruise-propeller::before, .patrol-cruise-propeller::after {
+  position: absolute;
+  content: "";
+}
+
+.patrol-cruise-propeller::before {
+  inset: 39% 16% 40% 48%;
+  border-radius: 42% 65% 65% 42% / 40% 50% 50% 40%;
+  background: linear-gradient(180deg, #e5e1d8 6%, #b9c2c8 48%, #778591 92%);
+  mask-image: linear-gradient(90deg, #000 33%, transparent 100%);
+}
+
+.patrol-propeller-rotor {
+  position: absolute;
+  inset: 0;
+  transform: translateX(-3%) scaleX(.39);
+}
+
+.patrol-propeller-rotor::before, .patrol-wing-rotor::before {
+  position: absolute;
+  inset: 0;
+  border-radius: 50%;
+  rotate: 24deg;
+  scale: var(--rotor-trail-direction, 1) 1;
+  background: conic-gradient(from var(--rotor-trail-start, 0deg), transparent 0deg 144deg,
+    #a0b8c535 164deg, #bed0d889 180deg, transparent 182deg 324deg,
+    #a0b8c535 344deg, #bed0d889 360deg);
+  mask-image: radial-gradient(circle closest-side, transparent 19%, #0007 42%, #000 68%, transparent 100%);
+  opacity: 0;
+  content: "";
+}
+
+.patrol-propeller-blades {
+  position: absolute;
+  inset: 0;
+  clip-path: polygon(
+    49% 47%, 45% 32%, 42% 17%, 43% 7%, 47% 2%, 52% 3%, 54% 8%, 54% 18%, 53% 32%, 52% 47%,
+    51% 53%, 55% 68%, 58% 83%, 57% 93%, 53% 98%, 48% 97%, 46% 92%, 46% 82%, 47% 68%, 48% 53%
+  );
+  background: linear-gradient(180deg, #d3dce1 3%, #879ba6 17%, #506574 37%, #2f4454 51%,
+    #607682 74%, #afbdc6 98%);
+  rotate: 24deg;
+}
+
+.patrol-cruise-propeller::after {
+  inset: 42% 39% 42% 33%;
+  border-radius: 66% 21% 21% 66% / 58% 31% 31% 58%;
+  background: linear-gradient(180deg, #cbd1d3, #929fa8 48%, #526575 90%);
+  box-shadow: inset -1px 0 1px #52657565;
+}
+
+.patrol-wing-rotor {
+  --rotor-trail-start: 90deg;
+  position: absolute;
+  width: var(--rotor-width);
+  aspect-ratio: 1;
+  translate: -50% -50%;
+  scale: 1 var(--rotor-projection, .36);
+  rotate: 5deg;
+}
+
+/* Rotor centers are the propeller shafts in the airframe photo. */
+.patrol-wing-rotor--far-outboard {
+  left: 61.45%;
+  top: 33.82%;
+  --rotor-width: 3.63%;
+  --rotor-projection: .31;
+  --rotor-time: 475ms;
+  --rotor-delay: -101ms;
+}
+
+.patrol-wing-rotor--far-inboard {
+  left: 64.78%;
+  top: 34.51%;
+  --rotor-width: 3.86%;
+  --rotor-projection: .33;
+  --rotor-time: 520ms;
+  --rotor-delay: -217ms;
+  --rotor-direction: reverse;
+  --rotor-trail-direction: -1;
+}
+
+.patrol-wing-rotor--near-inboard {
+  left: 68.8%;
+  top: 36.42%;
+  --rotor-width: 3.83%;
+  --rotor-time: 489ms;
+  --rotor-delay: -350ms;
+}
+
+.patrol-wing-rotor--near-outboard {
+  left: 71.73%;
+  top: 37.12%;
+  --rotor-width: 3.71%;
+  --rotor-time: 537ms;
+  --rotor-delay: -426ms;
+  --rotor-direction: reverse;
+  --rotor-trail-direction: -1;
+}
+
+.patrol-wing-rotor::after {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: 8%;
+  aspect-ratio: 1;
+  translate: -50% -50%;
+  border-radius: 50%;
+  background: radial-gradient(circle at 35% 31%, #c4ced5 4%, #657784 48%, #203341 77%);
+  content: "";
+}
+
+.patrol-wing-blades {
+  position: absolute;
+  inset: 0;
+  rotate: 24deg;
+}
+
+.patrol-wing-blades::before, .patrol-wing-blades::after {
+  position: absolute;
+  inset: 40% 49% 40% 1%;
+  clip-path: polygon(0 45%, 6% 24%, 28% 14%, 56% 19%, 83% 31%, 100% 43%,
+    100% 64%, 80% 68%, 51% 82%, 23% 94%, 7% 89%, 0 74%);
+  background: linear-gradient(180deg, #d2dfe4 14%, #abbac3 33%, #748d9c 56%, #3d5363 81%, #263a4a);
+  content: "";
+}
+
+.patrol-wing-blades::after {
+  inset-inline: 49% 1%;
+  rotate: 180deg;
+  filter: brightness(.81);
+}
+
+@keyframes patrol-propeller-turn {
+  to { rotate: 384deg; }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .patrol-propeller-rotor::before,
+  .patrol-propeller-blades,
+  .patrol-wing-rotor::before,
+  .patrol-wing-blades {
+    animation: patrol-propeller-turn var(--rotor-time) linear var(--rotor-delay, 0ms)
+      infinite var(--rotor-direction, normal);
+  }
+
+  .patrol-propeller-rotor::before { opacity: .38; }
+  .patrol-propeller-blades { opacity: .79; filter: blur(.22px); }
+  .patrol-wing-rotor::before { opacity: .46; }
+  .patrol-wing-blades { opacity: .94; }
+}
+
+/* The outlines follow the original photo, so the moving objects keep their original details. */
+.patrol-airframe, .patrol-hull, .patrol-reflection {
+  position: absolute;
+  inset: 0;
+  background: var(--patrol-scene) center / cover no-repeat;
+}
+
+.patrol-airframe {
+  clip-path: polygon(
+    57.42% 33.98%, 57.75% 33.20%, 57.94% 32.13%, 58.53% 31.93%, 58.46% 33.79%,
+    59.18% 34.18%, 61.00% 34.96%, 61.13% 34.47%, 61.33% 33.50%, 61.59% 33.40%,
+    61.52% 34.47%, 61.91% 35.45%, 64.13% 36.43%, 64.32% 36.23%, 64.45% 35.25%,
+    64.65% 34.18%, 64.91% 33.79%, 65.04% 33.89%, 64.91% 34.57%, 65.17% 35.45%,
+    65.10% 36.33%, 65.49% 36.52%, 66.15% 36.43%, 66.47% 36.43%, 66.47% 36.62%,
+    67.97% 36.52%, 68.55% 36.52%, 68.68% 35.84%, 68.88% 35.84%, 68.95% 36.33%,
+    70.18% 36.04%, 71.94% 35.55%, 72.33% 34.86%, 73.50% 32.03%, 71.68% 31.25%,
+    71.74% 30.96%, 72.72% 30.76%, 77.08% 32.13%, 76.43% 32.52%, 75.13% 32.32%,
+    75.00% 32.91%, 74.61% 34.57%, 74.28% 35.84%, 74.22% 36.23%, 74.54% 36.72%,
+    74.67% 37.21%, 74.35% 37.11%, 74.22% 36.82%, 73.83% 37.01%, 72.33% 37.11%,
+    71.88% 37.70%, 72.01% 39.06%, 75.07% 39.75%, 76.24% 40.14%, 76.63% 39.36%,
+    76.82% 38.38%, 77.47% 38.09%, 77.34% 39.45%, 77.08% 40.33%, 76.63% 40.43%,
+    75.91% 41.02%, 67.58% 38.96%, 67.32% 39.65%, 67.06% 40.04%, 67.71% 41.21%,
+    68.16% 41.21%, 68.49% 41.21%, 68.55% 41.41%, 68.10% 41.60%, 67.84% 41.60%,
+    67.58% 41.89%, 67.45% 41.70%, 67.71% 41.41%, 67.58% 40.72%, 67.12% 40.04%,
+    66.34% 40.43%, 65.63% 40.72%, 65.43% 41.11%, 65.63% 41.60%, 65.95% 42.38%,
+    66.34% 42.58%, 66.21% 42.87%, 65.36% 42.97%, 65.10% 42.77%, 65.63% 42.77%,
+    65.76% 42.48%, 65.43% 41.50%, 65.17% 40.92%, 64.19% 41.02%, 63.35% 41.11%,
+    63.15% 41.31%, 63.15% 41.70%, 63.02% 41.99%, 62.76% 42.29%, 62.50% 42.19%,
+    62.37% 41.80%, 62.37% 41.50%, 62.50% 40.82%, 62.11% 40.33%, 61.98% 39.84%,
+    62.17% 39.16%, 62.57% 38.57%, 63.15% 37.99%, 63.80% 37.40%, 64.13% 37.21%,
+    63.61% 37.01%, 58.98% 34.77%, 57.49% 34.28%
+  );
+}
+
+.patrol-hull {
+  clip-path: polygon(
+    58.14% 66.70%, 58.40% 66.50%, 58.92% 66.02%, 59.77% 65.92%, 60.09% 65.92%,
+    60.42% 65.53%, 60.61% 65.53%, 60.55% 64.75%, 60.35% 64.45%, 60.35% 64.16%,
+    60.61% 63.87%, 60.94% 63.77%, 61.13% 63.57%, 61.59% 63.67%, 61.65% 62.99%,
+    61.65% 62.79%, 61.85% 62.79%, 61.98% 63.09%, 61.98% 63.67%, 62.30% 63.57%,
+    62.37% 62.99%, 62.43% 62.79%, 62.17% 62.60%, 61.98% 62.40%, 62.11% 62.11%,
+    62.30% 62.11%, 62.57% 62.40%, 62.63% 61.91%, 62.76% 61.13%, 62.63% 61.04%,
+    62.76% 60.74%, 62.83% 59.77%, 62.96% 59.57%, 62.96% 60.64%, 63.09% 60.64%,
+    63.09% 60.94%, 62.96% 61.04%, 62.89% 61.52%, 62.83% 62.11%, 63.15% 62.21%,
+    63.15% 62.50%, 62.83% 62.50%, 62.83% 63.09%, 62.70% 63.09%, 62.70% 63.57%,
+    63.22% 63.67%, 63.48% 64.06%, 63.87% 64.45%, 63.67% 64.75%, 63.54% 64.84%,
+    63.61% 65.33%, 64.00% 65.43%, 64.58% 65.43%, 64.71% 65.04%, 65.69% 64.65%,
+    66.15% 64.75%, 66.41% 63.57%, 66.47% 63.09%, 66.47% 62.79%, 66.73% 62.70%,
+    67.71% 63.09%, 67.77% 63.38%, 67.64% 63.57%, 67.84% 64.36%, 67.97% 64.84%,
+    67.90% 65.92%, 68.16% 66.02%, 68.29% 66.41%, 68.23% 67.19%, 67.97% 68.16%,
+    67.71% 68.46%, 66.86% 68.75%, 66.21% 68.75%, 65.17% 69.14%, 63.54% 69.24%,
+    63.15% 69.04%, 62.04% 69.34%, 60.94% 69.14%, 60.22% 69.24%, 59.38% 69.14%,
+    58.72% 68.75%, 58.53% 68.46%, 58.46% 67.97%, 58.27% 67.29%
+  );
+}
+
+.patrol-wake, .patrol-traffic-trawler .patrol-traffic-wake {
+  background: #9ebbc7;
+  mask-image: var(--foam-photo), var(--foam-photo), var(--wake-length), var(--wake-band);
+  mask-mode: luminance, luminance, alpha, alpha;
+  mask-size: 100% 100%;
+  mask-repeat: no-repeat;
+  mask-composite: intersect;
+}
+
+.patrol-wake {
+  --foam-photo: var(--patrol-scene);
+  --foam-start: 69%;
+  --foam-full: 76%;
+  --foam-period: 1.2s;
+  --foam-travel: 6% -1.25%;
+  --wake-length: linear-gradient(90deg, transparent 66%, #000c 68.6%, #000c 72%, #0008 80%, #0004 90%, transparent 98%);
+  --wake-band: linear-gradient(173deg, transparent 63.8%, #000 66.7%, #000 69.1%, transparent 72%);
+  position: absolute;
+  inset: 0;
+}
+
+.patrol-wake::before, .patrol-traffic-trawler .patrol-traffic-wake::before,
+.patrol-foam-flow::before, .patrol-foam-flow::after {
+  position: absolute;
+  inset: 0;
+  background: #9ebbc7;
+  mask-image: var(--foam-photo), var(--foam-photo), var(--foam-stern, linear-gradient(#000, #000));
+  mask-mode: luminance, luminance, alpha;
+  mask-size: 100% 100%;
+  mask-repeat: no-repeat;
+  mask-composite: intersect;
+  content: "";
+}
+
+.patrol-foam-flow {
+  position: absolute;
+  inset: 0;
+  display: none;
+  mask-image: linear-gradient(90deg, transparent var(--foam-start), #000 var(--foam-full));
+}
+
+.patrol-wake::before, .patrol-traffic-trawler .patrol-traffic-wake::before { display: none; }
+.patrol-foam-flow::before, .patrol-foam-flow::after { opacity: 0; }
+
+@keyframes patrol-foam-advection {
+  from { opacity: 0; translate: 0 0; scale: 1 .96; }
+  25% { opacity: .53; }
+  49% { opacity: .65; }
+  76% { opacity: .29; }
+  to { opacity: 0; translate: var(--foam-travel); scale: 1 var(--foam-spread, 1.14); }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .patrol-photo:has(.patrol-motion:not([hidden])) :is(.patrol-wake, .patrol-traffic-trawler .patrol-traffic-wake) {
+    background: none;
+    mask-image: var(--wake-length), var(--wake-band);
+    mask-mode: alpha;
+  }
+
+  .patrol-photo:has(.patrol-motion:not([hidden])) :is(.patrol-wake, .patrol-traffic-trawler .patrol-traffic-wake)::before {
+    --foam-stern: linear-gradient(90deg, #000 var(--foam-start), #0006 var(--foam-full));
+    display: block;
+  }
+
+  .patrol-photo:has(.patrol-motion:not([hidden])) .patrol-foam-flow { display: block; }
+
+  .patrol-photo:has(.patrol-motion:not([hidden])) .patrol-foam-flow::before,
+  .patrol-photo:has(.patrol-motion:not([hidden])) .patrol-foam-flow::after {
+    transform-origin: var(--foam-axis, 74% 67%);
+    animation: patrol-foam-advection var(--foam-period) linear infinite;
+  }
+
+  .patrol-photo:has(.patrol-motion:not([hidden])) .patrol-foam-flow::after {
+    --foam-spread: 1.21;
+    animation-duration: calc(var(--foam-period) * 1.13);
+    animation-delay: calc(var(--foam-period) * -.53);
+  }
+
+  .patrol-photo:has(.patrol-motion:not([hidden], [data-playing])) .patrol-foam-flow::before,
+  .patrol-photo:has(.patrol-motion:not([hidden], [data-playing])) .patrol-foam-flow::after {
+    animation-play-state: paused;
+  }
+}
+
+.patrol-hull {
+  transform-origin: 63.3% 67.1%;
+  rotate: var(--vessel-roll, 0deg);
+}
+
+.patrol-reflection {
+  clip-path: inset(69% 30% 20% 57%);
+  mask-image: radial-gradient(ellipse 6.1% 7% at 62.7% 70%, #000d, transparent);
+}
+
+.patrol-reticle {
+  --corner-color: #d2f3ffb3;
+  position: absolute;
+  left: 57.5%;
+  top: 59.1%;
+  width: 11.7%;
+  height: 10.9%;
+  background:
+    linear-gradient(var(--corner-color), var(--corner-color)) left top / 13% 1px,
+    linear-gradient(var(--corner-color), var(--corner-color)) left top / 1px 18%,
+    linear-gradient(var(--corner-color), var(--corner-color)) right top / 13% 1px,
+    linear-gradient(var(--corner-color), var(--corner-color)) right top / 1px 18%,
+    linear-gradient(var(--corner-color), var(--corner-color)) left bottom / 13% 1px,
+    linear-gradient(var(--corner-color), var(--corner-color)) left bottom / 1px 18%,
+    linear-gradient(var(--corner-color), var(--corner-color)) right bottom / 13% 1px,
+    linear-gradient(var(--corner-color), var(--corner-color)) right bottom / 1px 18%;
+  background-repeat: no-repeat;
+  opacity: 0;
+}
+
+.patrol-reticle::after {
+  position: absolute;
+  top: 6px;
+  right: 6px;
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: #ffac9a;
+  box-shadow: 0 0 5px #ff9b8666;
+  content: "";
+}
+
+.patrol-traffic {
+  position: absolute;
+}
+
+.patrol-traffic-trawler {
+  --boat-photo: url("alt/patrol-city-port.webp");
+  inset: -31% auto auto calc(28cqw - 3.5%);
+  width: 82.8%;
+  aspect-ratio: 3 / 2;
+  filter: saturate(.73) brightness(.91) blur(.23px);
+}
+
+.patrol-traffic-coastal {
+  --boat-photo: url("coastline/shorelight-archive.webp");
+  inset: 78.6% auto auto 33.8%;
+  width: 16.2%;
+  aspect-ratio: 1983 / 793;
+  scale: -1 1;
+  filter: saturate(.74) brightness(.94);
+}
+
+.patrol-traffic-hull, .patrol-traffic-wake {
+  position: absolute;
+  inset: 0;
+  background: var(--boat-photo) center / 100% 100% no-repeat;
+}
+
+.patrol-traffic-trawler .patrol-traffic-hull {
+  clip-path: polygon(
+    58.40% 65.04%, 59.05% 64.55%, 60.74% 64.65%, 61.39% 64.55%, 61.52% 63.48%,
+    61.78% 63.18%, 62.37% 62.89%, 62.57% 62.40%, 62.89% 62.40%, 62.83% 62.89%,
+    63.41% 62.79%, 63.54% 61.62%, 63.41% 61.43%, 63.54% 61.23%, 63.80% 61.43%,
+    63.93% 60.74%, 63.61% 60.55%, 63.48% 60.25%, 63.61% 60.16%, 63.93% 60.45%,
+    64.19% 59.08%, 64.32% 59.08%, 64.32% 60.35%, 64.19% 60.94%, 64.13% 61.52%,
+    64.13% 62.50%, 64.52% 62.70%, 64.71% 62.70%, 64.91% 62.11%, 64.91% 61.62%,
+    65.04% 61.52%, 65.10% 62.01%, 65.30% 62.70%, 65.17% 62.99%, 65.17% 63.87%,
+    65.49% 64.06%, 65.95% 64.06%, 66.41% 64.36%, 66.73% 63.48%, 67.06% 62.70%,
+    67.51% 61.62%, 67.97% 60.16%, 68.16% 59.67%, 68.36% 59.77%, 68.16% 60.64%,
+    68.16% 61.43%, 68.62% 61.62%, 69.08% 61.82%, 69.34% 60.84%, 69.47% 60.84%,
+    69.40% 62.01%, 69.66% 62.11%, 69.79% 61.43%, 69.92% 61.43%, 69.86% 62.30%,
+    70.05% 62.50%, 69.92% 62.79%, 69.99% 63.57%, 70.31% 64.65%, 70.77% 65.53%,
+    70.70% 66.60%, 70.44% 67.77%, 69.21% 68.16%, 67.38% 68.46%, 65.76% 68.55%,
+    64.00% 68.65%, 62.24% 68.65%, 60.94% 68.36%, 59.57% 67.87%, 59.05% 66.99%,
+    58.66% 65.72%
+  );
+}
+
+.patrol-traffic-trawler .patrol-traffic-wake {
+  --foam-photo: var(--boat-photo);
+  --foam-start: 72%;
+  --foam-full: 79%;
+  --foam-period: 2.4s;
+  --foam-travel: 2.6% -.55%;
+  --foam-axis: 74% 65.5%;
+  --wake-length: linear-gradient(90deg, transparent 55%, #0009 60%, #000c 71%, #000a 78%, #0006 85%, #0003 94%, transparent);
+  --wake-band: linear-gradient(172deg, transparent 63%, #000 65.5%, #000 68.4%, transparent 71.5%);
+}
+
+.patrol-traffic-coastal .patrol-traffic-hull {
+  filter: brightness(1.15);
+  clip-path: polygon(
+    27.2% 53.5%, 28.0% 53.0%, 28.0% 50.8%, 28.8% 50.8%, 29.0% 52.2%,
+    29.9% 51.2%, 31.5% 49.7%, 31.4% 43.1%, 31.7% 41.7%, 32.4% 41.5%,
+    39.8% 41.5%, 40.3% 42.7%, 40.4% 49.7%, 40.9% 48.0%, 46.5% 48.2%,
+    46.5% 44.5%, 48.0% 43.1%, 48.2% 40.4%, 49.5% 40.1%, 49.5% 24.3%,
+    48.5% 22.7%, 48.5% 21.4%, 49.6% 23.2%, 50.1% 25.1%, 50.2% 38.8%,
+    50.6% 26.9%, 50.6% 9.0%, 50.8% 8.6%, 51.0% 9.7%, 54.0% 13.1%,
+    54.2% 5.2%, 54.4% 5.2%, 54.4% 27.5%, 55.6% 27.1%, 55.7% 1.8%,
+    55.8% 1.8%, 55.8% 27.6%, 56.8% 28.2%, 56.9% 11.9%, 57.0% 11.9%,
+    57.1% 29.1%, 58.5% 28.8%, 59.0% 26.1%, 59.2% 19.4%, 59.1% 16.4%,
+    58.3% 15.9%, 58.1% 14.4%, 58.2% 12.7%, 59.2% 12.2%, 60.8% 12.4%,
+    61.0% 13.4%, 61.0% 15.3%, 59.9% 16.3%, 60.0% 19.0%, 60.6% 18.2%,
+    61.2% 18.7%, 61.2% 20.4%, 60.6% 21.1%, 60.7% 26.4%, 61.2% 29.1%,
+    61.5% 24.8%, 61.6% 21.6%, 61.8% 20.9%, 62.4% 21.1%, 62.4% 22.6%,
+    62.2% 24.8%, 62.2% 29.4%, 63.2% 29.9%, 63.4% 27.6%, 63.3% 26.7%,
+    63.5% 25.0%, 64.1% 24.7%, 65.0% 24.8%, 65.1% 26.6%, 64.9% 28.2%,
+    64.2% 28.5%, 64.1% 29.9%, 66.4% 31.7%, 67.2% 34.2%, 66.7% 35.2%,
+    67.8% 42.4%, 73.5% 38.0%, 73.9% 36.9%, 78.6% 33.7%, 79.7% 31.4%,
+    80.8% 26.4%, 81.3% 25.9%, 84.2% 27.7%, 85.0% 29.0%, 85.2% 31.7%,
+    85.3% 34.9%, 87.6% 34.8%, 89.2% 35.2%, 89.6% 33.8%, 90.7% 33.9%,
+    90.9% 35.3%, 91.8% 36.7%, 92.3% 38.7%, 92.6% 41.6%, 92.3% 43.1%,
+    92.7% 45.3%, 92.5% 47.9%, 91.7% 49.7%, 91.0% 50.3%, 90.4% 49.1%,
+    90.1% 46.8%, 89.1% 50.8%, 87.8% 56.9%, 86.4% 62.0%, 84.6% 64.8%,
+    81.5% 68.3%, 78.1% 71.0%, 73.4% 73.0%, 68.4% 74.8%, 60.5% 77.0%,
+    52.2% 79.8%, 43.5% 80.8%, 39.3% 80.8%, 37.4% 78.9%, 35.5% 78.2%,
+    32.2% 77.6%, 31.7% 74.8%, 30.8% 72.1%, 29.6% 66.6%, 28.6% 62.2%,
+    27.4% 55.4%
+  );
+}
+
+.patrol-traffic-coastal .patrol-traffic-wake {
+  opacity: .72;
+  clip-path: polygon(0 66%, 20% 60%, 37% 67%, 60% 73%, 83% 65%, 94% 53%, 94% 72%, 76% 86%, 55% 94%, 20% 100%, 0 100%);
+  mask-image: radial-gradient(ellipse 64% 29% at 40% 75%, #000b 18%, #0008 48%, transparent 100%),
+    linear-gradient(90deg, transparent, #000 33%);
+  mask-composite: intersect;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .patrol-water-motion { display: block; }
+}

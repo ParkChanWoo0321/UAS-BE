@@ -1,4 +1,5 @@
 import { loadTargetFromRun } from "./app.js?v=status-events";
+import { setHomePatrolVisible } from "./home-patrol.js?v=patrol-matched-approach";
 
 const projectName = "Maritime Surveillance UAS";
 
@@ -53,6 +54,7 @@ function navigate() {
   }
   document.body.dataset.view = view;
   document.title = route === "home" ? projectName : `${title} · ${projectName}`;
+  setHomePatrolVisible(view === "home");
 
   if (view === "training") {
     const editor = byId("editor");
