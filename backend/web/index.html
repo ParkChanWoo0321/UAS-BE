@@ -8,35 +8,146 @@
   <title>Maritime Surveillance UAS</title>
   <link rel="preload" href="/static/alt/patrol-wooded-island.webp?v=coast-wider" as="image" type="image/webp">
   <link rel="preload" href="/static/alt/patrol-city-port.webp" as="image" type="image/webp">
-  <link rel="stylesheet" href="/static/style.css?v=patrol-shared-backdrop">
-  <link rel="stylesheet" href="/static/home-patrol.css?v=patrol-natural-rotors">
+  <link rel="stylesheet" href="/static/style.css?v=harbor-complete">
+  <link rel="stylesheet" href="/static/home-patrol.css?v=wheel-contact">
+  <link rel="stylesheet" href="/static/home-harbor.css?v=wheel-contact">
+  <link rel="stylesheet" href="/static/home-quay-traffic.css?v=quay-axles-light">
+  <link rel="stylesheet" href="/static/home-weather.css?v=shore-traffic">
+  <link rel="stylesheet" href="/static/home-flight-details.css?v=harbor-complete">
   <link rel="stylesheet" href="/static/training.css?v=alt-productivity">
-  <link rel="stylesheet" href="/static/captures.css?v=alt-workflow-polish">
+  <link rel="stylesheet" href="/static/captures.css?v=capture-photo-transition">
   <link rel="stylesheet" href="/static/records.css?v=alt-productivity">
   <link rel="icon" href="/static/alt/emblem.png" type="image/png">
-  <script src="/static/console.js?v=patrol-matched-approach" type="module"></script>
+  <script src="/static/console.js?v=quay-axles-light" type="module"></script>
 </head>
 <body>
   <div class="patrol-backdrop" role="img" aria-label="기체가 항구 앞을 지나는 어선을 발견하고 따라가며 촬영하는 예시 장면">
     <div class="patrol-photo">
-      <span class="patrol-water-motion" aria-hidden="true"><canvas></canvas></span>
+      <span class="patrol-water-motion" aria-hidden="true">
+        <canvas></canvas>
+        <span class="patrol-harbor-glint"></span>
+      </span>
+      <div class="patrol-weather" aria-hidden="true">
+        <span class="patrol-sea-mist"></span>
+        <span class="patrol-squall"></span>
+        <span class="patrol-rain-ripples"></span>
+        <span class="patrol-clearing-light"></span>
+      </div>
+      <span class="patrol-dock-puddle" aria-hidden="true"></span>
+      <div class="patrol-dock-traffic" aria-hidden="true">
+        <span class="patrol-dock-truck"><span class="patrol-dock-brake"></span></span>
+        <span class="patrol-dock-tangent"></span>
+      </div>
+      <div class="patrol-quay" aria-hidden="true">
+        <span class="patrol-quay-foam"></span>
+        <span class="patrol-harbor-buoy"><span class="patrol-buoy-marker"><span class="patrol-buoy-lantern"></span></span></span>
+        <span class="patrol-crane-lengthening-shadow"></span>
+        <span class="patrol-dock-worker"><span class="patrol-dock-worker-leg"></span></span>
+        <span class="patrol-crane-foreground"></span>
+        <span class="patrol-crane-hook"><span class="patrol-crane-cargo"></span></span>
+        <span class="patrol-windsock"></span>
+        <span class="patrol-breakwater-light"></span>
+        <span class="patrol-moored-boat"><span class="patrol-moored-fender"></span></span>
+        <span class="patrol-mooring-line"></span>
+        <span class="patrol-moored-reflection"></span>
+        <span class="patrol-offshore-whitecaps"></span>
+        <span class="patrol-cloud-shadow"></span>
+        <span class="patrol-crane-reflection"></span>
+      </div>
+      <div class="patrol-quay-activity" aria-hidden="true">
+        <template class="patrol-city-car-template">
+          <span class="patrol-quay-vehicle-route patrol-city-car">
+            <span class="patrol-quay-vehicle-shadow"></span>
+            <span class="patrol-quay-vehicle"><span class="patrol-city-vehicle-art"></span></span>
+          </span>
+        </template>
+        <span class="patrol-city-occlusion"></span>
+        <span class="patrol-quay-vehicle-route patrol-quay-vehicle--title">
+          <span class="patrol-quay-vehicle-shadow"></span>
+          <span class="patrol-quay-vehicle"></span>
+        </span>
+        <span class="patrol-quay-worker-route patrol-quay-worker--title patrol-quay-access">
+          <span class="patrol-quay-worker-shadow"></span>
+          <span class="patrol-quay-worker">
+            <span class="patrol-quay-worker-leg patrol-quay-worker-leg--far"></span>
+            <span class="patrol-quay-worker-leg"></span>
+            <span class="patrol-quay-worker-torso"></span>
+          </span>
+        </span>
+        <span class="patrol-quay-worker-route patrol-quay-worker--alley patrol-quay-access">
+          <span class="patrol-quay-worker-shadow"></span>
+          <span class="patrol-quay-worker">
+            <span class="patrol-quay-worker-leg patrol-quay-worker-leg--far"></span>
+            <span class="patrol-quay-worker-leg"></span>
+            <span class="patrol-quay-worker-torso"></span>
+          </span>
+        </span>
+        <span class="patrol-quay-worker-route patrol-quay-worker--office patrol-quay-access">
+          <span class="patrol-quay-worker-shadow"></span>
+          <span class="patrol-quay-worker">
+            <span class="patrol-quay-worker-leg patrol-quay-worker-leg--far"></span>
+            <span class="patrol-quay-worker-leg"></span>
+            <span class="patrol-quay-worker-torso"></span>
+          </span>
+        </span>
+        <span class="patrol-quay-vehicle-route patrol-quay-vehicle--lower">
+          <span class="patrol-quay-vehicle-shadow"></span>
+          <span class="patrol-quay-vehicle"></span>
+        </span>
+        <span class="patrol-quay-worker-route patrol-quay-worker--lower patrol-quay-access">
+          <span class="patrol-quay-worker-shadow"></span>
+          <span class="patrol-quay-worker">
+            <span class="patrol-quay-worker-leg patrol-quay-worker-leg--far"></span>
+            <span class="patrol-quay-worker-leg"></span>
+            <span class="patrol-quay-worker-torso"></span>
+          </span>
+        </span>
+        <span class="patrol-quay-worker-route patrol-quay-worker--berth">
+          <span class="patrol-quay-worker-shadow"></span>
+          <span class="patrol-quay-worker">
+            <span class="patrol-quay-worker-leg patrol-quay-worker-leg--far"></span>
+            <span class="patrol-quay-worker-leg"></span>
+            <span class="patrol-quay-worker-torso"></span>
+          </span>
+        </span>
+        <span class="patrol-quay-facade patrol-quay-facade--terminal"></span>
+        <span class="patrol-quay-facade patrol-quay-facade--workshop"></span>
+        <span class="patrol-quay-facade patrol-quay-facade--corner"></span>
+        <span class="patrol-quay-facade patrol-quay-facade--utility"></span>
+      </div>
+      <span class="patrol-wake-sun-trail" aria-hidden="true"></span>
       <div class="patrol-traffic patrol-traffic-trawler" aria-hidden="true">
         <span class="patrol-traffic-wake"><span class="patrol-foam-flow"></span></span>
         <span class="patrol-traffic-hull"></span>
+        <span class="patrol-trawler-exhaust"></span>
+        <span class="patrol-trawler-radar"></span>
       </div>
+      <span class="patrol-trawler-heat" aria-hidden="true"></span>
       <div class="patrol-traffic patrol-traffic-coastal" aria-hidden="true">
         <span class="patrol-traffic-wake"></span><span class="patrol-traffic-hull"></span>
       </div>
       <div class="patrol-motion" aria-hidden="true" hidden>
+        <span class="patrol-aircraft-shadow"></span>
         <span class="patrol-gimbal-beam"></span>
+        <span class="patrol-search-spot"></span>
         <div class="patrol-vessel">
+          <span class="patrol-bow-crest"></span>
+          <span class="patrol-bow-spray"></span>
+          <span class="patrol-bow-wave"></span>
           <span class="patrol-wake"><span class="patrol-foam-flow"></span></span>
           <span class="patrol-reflection"></span>
-          <span class="patrol-hull"></span>
-          <span class="patrol-reticle"></span>
+          <span class="patrol-vessel-travel-reflection"></span>
+          <div class="patrol-vessel-body">
+            <span class="patrol-hull"><span class="patrol-deck-rail"></span></span>
+            <span class="patrol-vessel-flag"></span>
+            <span class="patrol-reticle"></span>
+          </div>
         </div>
         <div class="patrol-aircraft">
-          <span class="patrol-airframe"></span>
+          <span class="patrol-airframe"><span class="patrol-airframe-shade"></span><span class="patrol-water-bounce"></span></span>
+          <span class="patrol-navigation-light patrol-navigation-light--starboard"></span>
+          <span class="patrol-navigation-light patrol-navigation-light--port"></span>
+          <span class="patrol-gimbal-head"></span>
           <span class="patrol-wing-rotor patrol-wing-rotor--far-outboard"><span class="patrol-wing-blades"></span></span>
           <span class="patrol-wing-rotor patrol-wing-rotor--far-inboard"><span class="patrol-wing-blades"></span></span>
           <span class="patrol-wing-rotor patrol-wing-rotor--near-inboard"><span class="patrol-wing-blades"></span></span>
@@ -47,6 +158,15 @@
           <span class="patrol-tail-mark"></span>
         </div>
       </div>
+      <span class="patrol-dusk" aria-hidden="true"></span>
+      <span class="patrol-dusk-lamps" aria-hidden="true"></span>
+      <span class="patrol-port-night" aria-hidden="true"><span class="patrol-port-windows"></span></span>
+    </div>
+    <div class="patrol-seabirds" aria-hidden="true">
+      <span class="patrol-gull patrol-gull--near"><span class="patrol-gull-shape"></span></span>
+      <span class="patrol-gull patrol-gull--far"><span class="patrol-gull-shape"></span></span>
+      <span class="patrol-gull patrol-gull--coastal"><span class="patrol-gull-shape"></span></span>
+      <span class="patrol-skim-ripple"></span>
     </div>
   </div>
   <a class="skip-link" href="#workspace">본문 바로가기</a>
@@ -57,7 +177,7 @@
     </a>
     <nav class="workspace-tabs" aria-label="주 메뉴">
       <a href="#mission" id="mission-tab">임무 관제</a>
-      <a href="#captures" id="captures-tab">촬영 기록</a>
+      <a href="#captures" id="captures-tab">촬영 기록<span class="home-capture-indicator" aria-hidden="true"></span></a>
       <a href="#training" id="training-tab">모델 학습</a>
     </nav>
     <div class="connections" role="group" aria-label="시스템 연결 상태">
@@ -83,9 +203,11 @@
       <div class="home-copy">
         <h1 id="home-title" lang="en" tabindex="-1">Maritime<br> Surveillance UAS</h1>
         <p>임무를 설정하고 비행 경로를 확인하세요.</p>
-        <a id="home-primary" class="button primary" href="#mission">임무 관제</a>
+        <a id="home-primary" class="button primary" href="#mission">
+          <span id="home-primary-label">임무 관제</span><span class="home-action-arrow" aria-hidden="true"></span>
+        </a>
         <a id="home-recent" class="home-recent" href="#history" hidden>
-          <span>최근 임무 결과</span>
+          <span>최근 임무 결과</span><span class="home-action-arrow" aria-hidden="true"></span>
         </a>
       </div>
     </section>
@@ -94,6 +216,7 @@
       <section class="flight-map" aria-label="비행 지도">
         <canvas id="track" tabindex="0" aria-label="임무 지도" aria-describedby="map-help"></canvas>
         <span id="map-target-pulse" class="map-target-pulse" aria-hidden="true"></span>
+          <span id="map-home-pulse" class="map-home-pulse" aria-hidden="true"></span>
         <div class="flight-overlay">
           <div class="run-overview">
             <div class="run-heading"><h1 id="mission-title" tabindex="-1">임무 관제</h1><span id="phase" class="status-pill" role="status"><span></span>비행 대기</span></div>

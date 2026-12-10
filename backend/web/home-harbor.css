@@ -1,0 +1,694 @@
+@property --harbor-cloud-center {
+  syntax: "<number>";
+  inherits: true;
+  initial-value: 76;
+}
+@property --harbor-cloud-depth {
+  syntax: "<number>";
+  inherits: true;
+  initial-value: .13;
+}
+@property --harbor-worker-light {
+  syntax: "<number>";
+  inherits: true;
+  initial-value: 0;
+}
+@property --harbor-hoist-angle {
+  syntax: "<angle>";
+  inherits: true;
+  initial-value: 10.3deg;
+}
+@property --harbor-container-grounded {
+  syntax: "<number>";
+  inherits: true;
+  initial-value: 1;
+}
+@property --harbor-dock-distance {
+  syntax: "<percentage>";
+  inherits: true;
+  initial-value: 44%;
+}
+
+.patrol-photo {
+  --harbor-wind: 8s ease-in-out -1.2s infinite;
+  --harbor-dock-cycle: 34s linear -1.8s infinite;
+  --harbor-moored-cycle: 7.1s ease-in-out -2s infinite;
+}
+.patrol-vessel { --bow-cycle: 5.6s ease-in-out -.9s infinite; }
+
+.patrol-cloud-shadow, .patrol-offshore-whitecaps,
+.patrol-crane-foreground, .patrol-moored-boat {
+  position: absolute;
+  inset: 0;
+}
+
+.patrol-cloud-shadow {
+  inset: 6% -7% 41% 42%;
+  background: radial-gradient(ellipse 50% 46% at 53% 47%, #071b31b8 0%, #0b233851 51%, transparent 100%),
+    radial-gradient(ellipse 28% 35% at 31% 53%, #142f487a, transparent);
+  mix-blend-mode: multiply;
+  translate: calc((var(--harbor-cloud-center) - 76) * 1.54%) 2%;
+  opacity: var(--harbor-cloud-depth);
+}
+
+.patrol-offshore-whitecaps {
+  mix-blend-mode: screen;
+  opacity: calc(1 - .57 * var(--patrol-attention, 0));
+}
+.patrol-offshore-whitecaps::before, .patrol-offshore-whitecaps::after {
+  position: absolute;
+  inset: 0;
+  background:
+    radial-gradient(ellipse 1.8% .35% at 79% 17%, #e3f0f48c, transparent 93%),
+    radial-gradient(ellipse 1.2% .26% at 65% 26%, #c6e0eb85, transparent 97%),
+    radial-gradient(ellipse 2.0% .28% at 94% 35%, #d0e8ee91, transparent 92%),
+    radial-gradient(ellipse 1.8% .39% at 85% 48%, #a7c9d776, transparent 98%),
+    radial-gradient(ellipse 1.6% .21% at 56% 20%, #d5e9ed75, transparent 96%);
+  opacity: 0;
+  content: "";
+}
+.patrol-offshore-whitecaps::after { inset: 7% -7% -7% 7%; rotate: -3deg; }
+
+/* Reuse the pier photograph to put the crane leg in front of the passing truck. */
+.patrol-crane-foreground, .patrol-moored-boat {
+  background: url("alt/patrol-city-port.webp") left bottom / 188% 118% no-repeat;
+  filter: saturate(1.18);
+}
+.patrol-crane-foreground {
+  clip-path: polygon(23.99% 22.91%, 26.56% 22.79%, 27.17% 24.06%, 27.17% 24.52%, 25.7% 24.52%, 25.34% 24.18%, 24.11% 24.41%);
+}
+.patrol-crane-hook {
+  position: absolute;
+  left: 29.13%;
+  top: 13.46%;
+  width: max(1px, .12%);
+  height: 8.49%;
+  transform-origin: 50% 0;
+  rotate: var(--harbor-hoist-angle);
+  background: linear-gradient(180deg, #51606baa 16%, #293949aa 94%);
+  opacity: .8;
+}
+.patrol-crane-hook::after {
+  position: absolute;
+  bottom: -1px;
+  left: 50%;
+  width: clamp(3px, .38cqw, 6px);
+  aspect-ratio: 1;
+  border: 1px solid #354657;
+  border-top-color: transparent;
+  border-radius: 48%;
+  translate: -48%;
+  content: "";
+}
+
+.patrol-crane-cargo {
+  position: absolute;
+  top: calc(100% + 2px);
+  left: 50%;
+  width: clamp(8px, 1.04cqw, 16px);
+  aspect-ratio: 2.08;
+  translate: -50% 0;
+  rotate: calc(-1 * var(--harbor-hoist-angle));
+  transform-origin: 50% -2px;
+  border: .5px solid #57493e;
+  border-radius: .4px;
+  background: linear-gradient(180deg, #d3a278cf 0 29%, transparent 31% 89%, #423831ab 92%),
+    repeating-linear-gradient(90deg, #a27a60 0 16%, #735d4e 18% 24%);
+  filter: brightness(calc(1 - .31 * var(--harbor-dusk, 0)));
+}
+
+.patrol-crane-cargo::before {
+  position: absolute;
+  inset: -62% 9% auto;
+  height: 63%;
+  background: linear-gradient(116deg, transparent 38%, #3e4b50 41% 46%, transparent 49%) left / 50% 100% no-repeat,
+    linear-gradient(64deg, transparent 40%, #3e4b50 43% 48%, transparent 51%) right / 50% 100% no-repeat;
+  content: "";
+}
+
+.patrol-crane-cargo::after {
+  position: absolute;
+  z-index: -1;
+  inset: 70% -22% -43% 21%;
+  background: radial-gradient(ellipse, #213345aa 22%, transparent 73%);
+  opacity: var(--harbor-container-grounded);
+  content: "";
+}
+
+.patrol-crane-lengthening-shadow {
+  position: absolute;
+  left: 18.2%;
+  top: 22.48%;
+  width: 10.5%;
+  height: 2.06%;
+  transform-origin: 92% 35%;
+  scale: calc(.36 + var(--harbor-dusk, 0) * .64) 1;
+  clip-path: polygon(100% 29%, 88% 42%, 81% 40%, 69% 49%, 77% 64%, 49% 81%, 34% 83%,
+    18% 97%, 11% 90%, 19% 74%, 0 78%, 4% 66%, 30% 55%, 49% 54%, 64% 40%, 46% 34%, 54% 29%, 73% 31%, 81% 19%);
+  background: #243345a0;
+  mix-blend-mode: multiply;
+  opacity: calc(var(--harbor-dusk, 0) * .59);
+}
+
+.patrol-dock-worker {
+  position: absolute;
+  left: 27.42%;
+  top: 24.60%;
+  width: clamp(3.6px, .4cqw, 6.8px);
+  aspect-ratio: .44;
+  translate: -50% -100%;
+  opacity: 0;
+}
+.patrol-dock-worker::before {
+  position: absolute;
+  top: 92%;
+  left: 40%;
+  width: 236%;
+  height: 24%;
+  transform-origin: 2% 60%;
+  scale: calc(.86 + var(--harbor-dusk, 0) * .49) .88;
+  background: radial-gradient(ellipse at left, #192a34ac, #283c4266 48%, transparent 88%);
+  content: "";
+}
+.patrol-dock-worker::after {
+  position: absolute;
+  inset: 0 -3% 25%;
+  background: radial-gradient(ellipse 35% 21% at 49% 15%, #e0bd6d 36%, #c99c58 74%, transparent),
+    linear-gradient(100deg, #c17f49 0 26%, #d68e4d 30% 65%, #6d6052 72%);
+  clip-path: polygon(34% 0, 67% 0, 79% 20%, 69% 31%, 98% 43%, 89% 87%, 64% 82%, 65% 100%,
+    28% 100%, 25% 74%, 4% 74%, 1% 47%, 30% 34%, 20% 20%);
+  filter: brightness(calc(1 + var(--harbor-dusk, 0) * var(--harbor-worker-light) * .86));
+  content: "";
+}
+.patrol-dock-worker-leg {
+  position: absolute;
+  inset: 56% 13% 0;
+  transform-origin: 49% 7%;
+  background: #2a3d46;
+  clip-path: polygon(10% 0, 88% 0, 100% 100%, 61% 100%, 46% 39%, 32% 100%, 0 100%);
+}
+
+.patrol-dock-puddle {
+  position: absolute;
+  top: 23.74%;
+  left: 31.72%;
+  width: .58%;
+  aspect-ratio: 5.5;
+  rotate: -7deg;
+  background: radial-gradient(ellipse, #78919b40, transparent 74%);
+  display: none;
+}
+.patrol-dock-puddle::before, .patrol-dock-puddle::after {
+  position: absolute;
+  inset: 9% 22%;
+  border: 1px solid #d4e1dc6b;
+  border-radius: 50%;
+  scale: .42;
+  opacity: 0;
+  content: "";
+}
+.patrol-dock-puddle::after { inset: 17% 5% 4% 48%; }
+
+.patrol-windsock, .patrol-breakwater-light {
+  position: absolute;
+  width: max(1px, .12%);
+  translate: 0 -100%;
+}
+.patrol-windsock {
+  top: 21.64%;
+  left: 31.46%;
+  height: 1.72%;
+  background: linear-gradient(#cbd1cd, #52616c 88%);
+}
+.patrol-windsock::after {
+  position: absolute;
+  left: 100%;
+  top: 1px;
+  width: clamp(8px, 1.02cqw, 16px);
+  aspect-ratio: 2.55;
+  transform-origin: left 50%;
+  rotate: 6deg;
+  background: repeating-linear-gradient(90deg, #cf7850 0% 25%, #e4d9bd 25% 39%);
+  clip-path: polygon(0 0, 92% 29%, 100% 71%, 0 100%);
+  content: "";
+}
+.patrol-breakwater-light {
+  top: 23.93%;
+  left: 34.19%;
+  height: .9%;
+  background: linear-gradient(#d5d8cc, #64676b);
+}
+.patrol-breakwater-light::after {
+  position: absolute;
+  top: 0;
+  left: 50%;
+  width: clamp(2px, .23cqw, 4px);
+  aspect-ratio: 1;
+  translate: -50% -30%;
+  border-radius: 50%;
+  background: #ffeac4;
+  box-shadow: 0 0 3px 1px #ffdf986b;
+  opacity: .27;
+  content: "";
+}
+
+.patrol-moored-boat {
+  transform-origin: 19.8% 37.5%;
+  clip-path: polygon(20.42% 36.09%, 21.15% 36%, 22.42% 36.18%, 23.6% 35.75%, 24.33% 35.95%,
+    24.55% 36.85%, 25.21% 36.81%, 25.85% 37.47%, 25.83% 39.96%, 25.53% 41.09%, 24.87% 41.76%,
+    23.3% 42.52%, 22.35% 43.03%, 21.57% 42.91%, 20.05% 42.18%, 19.56% 41.21%, 19.41% 40.03%,
+    20.05% 39.85%, 20.15% 38.14%);
+}
+.patrol-moored-reflection {
+  position: absolute;
+  top: 42.61%;
+  left: 19.8%;
+  width: 6.1%;
+  height: 4%;
+  background: radial-gradient(ellipse 45% 48% at 49% 34%, #ad7e615d, #5283a738 58%, transparent 95%);
+  mask-image: repeating-linear-gradient(173deg, #000 0 1px, #0004 3px, #000a 5px);
+  opacity: .44;
+  mix-blend-mode: screen;
+}
+
+.patrol-mooring-line {
+  position: absolute;
+  left: 17.7%;
+  top: 39.07%;
+  width: 2.65%;
+  height: .76%;
+  rotate: 19deg;
+  transform-origin: 0 22%;
+  border-bottom: 1px solid #d1c4a2af;
+  border-radius: 0 0 56% 43%;
+  opacity: .74;
+}
+
+.patrol-moored-fender {
+  position: absolute;
+  left: 20.17%;
+  top: 40.45%;
+  width: clamp(2px, .24cqw, 4px);
+  aspect-ratio: .65;
+  border-radius: 48%;
+  transform-origin: 50% 0;
+  background: linear-gradient(90deg, #5f5550, #2d3435 38%, #172832 84%);
+  box-shadow: .4px 0 1px #c2ad8e63;
+}
+
+.patrol-buoy-lantern {
+  position: absolute;
+  left: 48%;
+  top: 5%;
+  width: 31%;
+  aspect-ratio: 1;
+  translate: -50% -31%;
+  border-radius: 50%;
+  opacity: var(--harbor-dusk, 0);
+  background: #ffdda4;
+  box-shadow: 0 0 3px #ffd78e, 0 0 7px #ffd48485;
+}
+.patrol-harbor-buoy::after {
+  position: absolute;
+  inset: 62% -20% -99%;
+  background: radial-gradient(ellipse 22% 52% at 50% 31%, #ffd481ba, #dfb27849 66%, transparent);
+  mask-image: repeating-linear-gradient(173deg, #000 0 1px, #0004 2px 3px);
+  mix-blend-mode: screen;
+  opacity: var(--harbor-dusk, 0);
+  content: "";
+}
+
+.patrol-trawler-exhaust {
+  position: absolute;
+  top: 61.9%;
+  left: 65.1%;
+  width: 3.1%;
+  height: 1.8%;
+  transform-origin: 4% 85%;
+  background: radial-gradient(ellipse 56% 38% at 51% 48%, #b9c4c98c, #8d9ca932 63%, transparent 92%);
+  filter: blur(1px);
+  opacity: 0;
+}
+
+.patrol-vessel-flag {
+  position: absolute;
+  top: 60.72%;
+  left: 62.98%;
+  width: .74%;
+  aspect-ratio: 2.3;
+  transform-origin: left center;
+  background: linear-gradient(180deg, #dfb26a 0 48%, #947662 100%);
+  clip-path: polygon(0 0, 54% 12%, 100% 33%, 87% 92%, 48% 83%, 0 100%);
+  opacity: .83;
+}
+
+.patrol-bow-crest {
+  position: absolute;
+  top: 66.65%;
+  left: 56.6%;
+  width: 4.6%;
+  height: 3.4%;
+  rotate: 13deg;
+  background: radial-gradient(ellipse 48% 21% at 51% 53%, #d7ebee7d, #a3ccd341 66%, transparent);
+  mix-blend-mode: screen;
+  opacity: 0;
+}
+
+.patrol-crane-reflection {
+  position: absolute;
+  top: 25.15%;
+  left: 23.55%;
+  width: 7%;
+  height: 4.8%;
+  background: linear-gradient(104deg, transparent 23%, #1c33467b 24% 32%, transparent 34% 55%, #213d4d72 57% 63%, transparent 66%);
+  mask-image: linear-gradient(#000b, transparent 94%), repeating-linear-gradient(174deg, #000 0 1px, #0005 2px 4px);
+  mask-composite: intersect;
+  opacity: .41;
+}
+
+/* Anchor the last glints to the trawler's resting wake, outside its moving layer. */
+.patrol-wake-sun-trail {
+  position: absolute;
+  inset: -31% auto auto calc(28cqw - 3.5%);
+  width: 82.8%;
+  aspect-ratio: 3 / 2;
+  translate: -2.9% .52%;
+  mix-blend-mode: screen;
+}
+.patrol-wake-sun-trail::before {
+  position: absolute;
+  left: 69.5%;
+  top: 65%;
+  width: 23%;
+  height: 5.2%;
+  background: radial-gradient(ellipse 46% 20% at 27% 54%, #e3d3a981, transparent 92%),
+    radial-gradient(ellipse 51% 24% at 63% 48%, #a7c6d47b, transparent 97%);
+  mask-image: repeating-linear-gradient(172deg, #000 0 1px, #0004 3px, #000b 5px);
+  opacity: 0;
+  content: "";
+}
+
+.patrol-dusk, .patrol-dusk-lamps {
+  position: absolute;
+  inset: 0;
+  opacity: 0;
+}
+.patrol-dusk {
+  background: linear-gradient(118deg, #db9d7363, #322b4f46 43%, #112b4c99 89%);
+  mix-blend-mode: soft-light;
+}
+.patrol-dusk-lamps::before, .patrol-dusk-lamps::after {
+  position: absolute;
+  inset: 0;
+  opacity: 0;
+  mix-blend-mode: screen;
+  background: radial-gradient(ellipse 1.04% .54% at 25.61% 23.25%, #ffce83af, transparent 88%);
+  content: "";
+}
+.patrol-dusk-lamps::after {
+  background: radial-gradient(ellipse .78% .45% at 30.08% 22.41%, #ffe0a6af, transparent 91%);
+}
+
+.patrol-port-night, .patrol-port-windows {
+  position: absolute;
+  inset: 0;
+}
+.patrol-port-night { display: none; }
+body[data-view="home"] .patrol-port-night, body[data-view="home"] .patrol-dock-puddle { display: block; }
+body[data-view="home"] .patrol-dock-traffic {
+  isolation: isolate;
+  animation: none;
+}
+body[data-view="home"] .patrol-dock-truck {
+  top: 24.74%;
+  width: .91%;
+  aspect-ratio: 3.2;
+  rotate: -1deg;
+  filter: drop-shadow(.9px .65px .25px #312f2c80);
+}
+
+@supports (offset-path: shape(from 0 0, line to 1px 1px)) {
+  /* The existing forklift and shed roof cover the two ends of the quay cart's trip. */
+  .patrol-dock-traffic::before, .patrol-dock-traffic::after {
+    position: absolute;
+    z-index: 1;
+    inset: 0;
+    background: url("alt/patrol-city-port.webp") left bottom / 188% 118% no-repeat;
+    filter: saturate(1.18);
+    pointer-events: none;
+    content: "";
+  }
+  .patrol-dock-traffic::before {
+    clip-path: polygon(29.803% 23.065%, 30.991% 23.025%, 31.554% 23.496%,
+      31.872% 24.049%, 31.762% 24.233%, 30.134% 24.262%, 29.803% 24.014%);
+  }
+  .patrol-dock-traffic::after {
+    clip-path: polygon(30.324% 21.548%, 32.924% 21.548%, 32.924% 23.006%,
+      32.459% 23.098%, 30.942% 23.098%, 30.324% 22.943%);
+  }
+  body[data-view="home"] :is(.patrol-dock-truck, .patrol-dock-tangent) {
+    position: absolute;
+    top: 0;
+    left: 0;
+    translate: none;
+    rotate: none;
+    offset-anchor: center;
+    offset-distance: var(--harbor-dock-distance);
+    offset-rotate: auto;
+    offset-path: shape(from 30.697% 23.790%,
+      curve to 31.994% 23.646% with 31.193% 23.779% / 31.688% 23.772%,
+      curve to 32.337% 23.219% with 32.264% 23.534% / 32.327% 23.386%,
+      curve to 32.343% 22.372% with 32.350% 23.000% / 32.343% 22.689%);
+  }
+  @media (prefers-reduced-motion: no-preference) {
+    body[data-view="home"] .patrol-dock-traffic { animation: harbor-dock-drive var(--harbor-dock-cycle); }
+  }
+}
+.patrol-port-night::before, .patrol-port-night::after,
+.patrol-port-windows::before, .patrol-port-windows::after {
+  position: absolute;
+  opacity: 0;
+  content: "";
+}
+.patrol-port-night::before, .patrol-port-night::after {
+  top: 25.06%;
+  left: 24.52%;
+  width: 2.4%;
+  height: 4.7%;
+  background: radial-gradient(ellipse 26% 60% at 54% 27%, #edc58b7d 9%, #ce9f5a4a 57%, transparent 91%);
+  mask-image: repeating-linear-gradient(174deg, #000 0 1px, #0003 2px, #000a 3px 4px);
+  mix-blend-mode: screen;
+}
+.patrol-port-night::after {
+  left: 29.08%;
+  width: 2.9%;
+  height: 5.2%;
+  background: radial-gradient(ellipse 23% 53% at 50% 26%, #ffdb9b9a 5%, #d5a45c50 57%, transparent 90%);
+}
+.patrol-port-windows::before, .patrol-port-windows::after {
+  inset: 0;
+  mix-blend-mode: screen;
+}
+.patrol-port-windows::before {
+  background:
+    radial-gradient(ellipse .29% .22% at 12.93% 33.33%, #ffe2a7ae 38%, #ffcd6255 68%, transparent),
+    radial-gradient(ellipse .26% .19% at 16.02% 33.01%, #ffdf9ab3 35%, #edbd704f 71%, transparent),
+    radial-gradient(ellipse .21% .19% at 10.57% 17.41%, #ffd89a87 25%, #ead19c42 66%, transparent);
+}
+.patrol-port-windows::after {
+  background:
+    radial-gradient(ellipse .28% .23% at 18.5% 32.92%, #ffe8c0a1 39%, #edb56948 74%, transparent),
+    radial-gradient(ellipse .22% .18% at 20.24% 32.65%, #ffdb9d9c 36%, #ebb46740 71%, transparent),
+    radial-gradient(ellipse .23% .19% at 10.3% 20.24%, #fcdb9da1 33%, #f6c88140 68%, transparent);
+}
+
+@keyframes harbor-cloud-drift {
+  0%, 100% { --harbor-cloud-center: 71.5; --harbor-cloud-depth: .10; }
+  46% { --harbor-cloud-center: 85; --harbor-cloud-depth: .27; }
+  77% { --harbor-cloud-center: 79.25; --harbor-cloud-depth: .20; }
+}
+@keyframes harbor-whitecap-drift {
+  0%, 100% { translate: 0 0; opacity: 0; }
+  22% { opacity: .29; }
+  41% { translate: .55% .37%; opacity: .57; }
+  74% { translate: 1.15% .84%; opacity: .11; }
+}
+@keyframes harbor-windsock-sway {
+  0%, 100% { rotate: 8deg; scale: .91 .94; }
+  28% { rotate: -7deg; scale: 1 .92; }
+  52% { rotate: 3deg; scale: .94 1; }
+  72% { rotate: 11deg; scale: .90 .83; }
+}
+@keyframes harbor-beacon-pulse {
+  0%, 100% { opacity: .27; }
+  17% { opacity: .85; }
+  29%, 93% { opacity: .27; }
+}
+@keyframes harbor-moored-rock {
+  0%, 100% { rotate: -.09deg; }
+  45% { rotate: .62deg; }
+  73% { rotate: .21deg; }
+}
+@keyframes harbor-reflection-ripple {
+  0%, 100% { translate: -.8% 0; scale: .97 .94; }
+  48% { translate: 2.9% 4%; scale: 1.05 1.13; opacity: .68; }
+}
+@keyframes harbor-exhaust-drift {
+  0%, 100% { translate: 0; scale: .72 .64; opacity: 0; }
+  23% { translate: 12% -14%; opacity: .48; }
+  61% { translate: 113% -88%; scale: 1.37 1.2; opacity: .13; }
+  79% { translate: 148% -111%; scale: 1.61 1.45; opacity: 0; }
+}
+
+@keyframes harbor-vessel-flag {
+  0%, 100% { rotate: 4deg; scale: .74 .89; }
+  24% { rotate: -8deg; scale: 1 1; }
+  46% { rotate: 9deg; scale: .95 .77; }
+  72% { rotate: 1deg; scale: .83 1; }
+}
+@keyframes harbor-bow-crest {
+  0%, 39%, 100% { translate: -4% 0; opacity: 0; }
+  15% { translate: 3% -4%; opacity: .8; }
+  25% { translate: 10% 1%; opacity: .32; }
+}
+@keyframes harbor-crane-reflection {
+  0%, 100% { mask-position: 0 0, 0 0; translate: .4% 0; }
+  52% { mask-position: 0 0, 0 4px; translate: -2% 2%; opacity: .53; }
+}
+@keyframes harbor-wake-afterglow {
+  0% { opacity: 0; translate: 0; scale: .85 .88; }
+  28% { opacity: .62; }
+  100% { opacity: 0; translate: 14% 26%; scale: 1.18 1.52; }
+}
+@keyframes harbor-dusk-arrive { to { opacity: .83; } }
+@keyframes harbor-dusk-lamp { to { opacity: .86; } }
+
+@keyframes harbor-dock-drive {
+  0%, 7% { --harbor-dock-distance: .1%; }
+  7% { animation-timing-function: cubic-bezier(.32, 0, .57, .61); }
+  28% { --harbor-dock-distance: 42%; animation-timing-function: cubic-bezier(.41, .46, .61, .75); }
+  47% { --harbor-dock-distance: 71%; animation-timing-function: cubic-bezier(.31, .26, .66, 1); }
+  70%, 100% { --harbor-dock-distance: 99.99%; }
+}
+@keyframes harbor-dock-brake {
+  0%, 33%, 51%, 100% { opacity: 0; }
+  39%, 45% { opacity: .53; }
+}
+@keyframes harbor-dock-wheel-ripple {
+  0%, 26%, 37%, 100% { opacity: 0; }
+  27% { opacity: .36; scale: .4; }
+  33% { opacity: .11; scale: 1.24; }
+}
+@keyframes harbor-dock-rear-ripple {
+  0%, 29%, 39%, 100% { opacity: 0; }
+  30% { opacity: .29; scale: .57; }
+  36% { opacity: .08; scale: 1.35; }
+}
+@keyframes harbor-dock-worker-walk {
+  0%, 12%, 92%, 100% { left: 26.89%; top: 24.50%; opacity: 0; }
+  19%, 84% { opacity: .91; }
+  26%, 33% { left: 28.18%; top: 24.55%; }
+  41% { --harbor-worker-light: .83; }
+  51%, 59% { left: 29.00%; top: 24.56%; --harbor-worker-light: 0; }
+  75% { left: 28.06%; top: 24.59%; }
+}
+@keyframes harbor-dock-worker-step {
+  0%, 100% { rotate: -12deg; }
+  25% { scale: .9 .94; }
+  50% { rotate: 11deg; }
+  75% { scale: .94 .92; }
+}
+@keyframes harbor-dock-worker-bob {
+  0%, 50%, 100% { translate: 0 .19px; }
+  25%, 75% { translate: 0 -.18px; }
+}
+@keyframes harbor-dock-worker-shadow {
+  0%, 100% { rotate: 16deg; }
+  15% { rotate: 23deg; }
+  24% { rotate: -11deg; }
+  54% { rotate: -21deg; }
+}
+/* Cable length and swing resolve to the same two loading pads on the pier. */
+@keyframes harbor-crane-transfer {
+  0%, 12%, 91%, 100% { height: 8.49%; --harbor-hoist-angle: 10.3deg; --harbor-container-grounded: 1; }
+  22% { height: 6.52%; --harbor-hoist-angle: 13.5deg; --harbor-container-grounded: 0; }
+  32% { height: 6.68%; --harbor-hoist-angle: -7.1deg; --harbor-container-grounded: 0; }
+  42%, 61% { height: 9.31%; --harbor-hoist-angle: -5.1deg; --harbor-container-grounded: 1; }
+  70% { height: 6.96%; --harbor-hoist-angle: -6.8deg; --harbor-container-grounded: 0; }
+  74% { height: 6.71%; --harbor-hoist-angle: 1.9deg; --harbor-container-grounded: 0; }
+  78% { height: 6.71%; --harbor-hoist-angle: 2.2deg; --harbor-container-grounded: 0; }
+  82% { height: 6.65%; --harbor-hoist-angle: 13.2deg; --harbor-container-grounded: 0; }
+}
+@keyframes harbor-mooring-tension {
+  0%, 100% { scale: .98 1; opacity: .68; }
+  46% { scale: 1.11 .26; opacity: .89; }
+  72% { scale: 1.03 .63; opacity: .78; }
+}
+@keyframes harbor-fender-drag {
+  0%, 100% { rotate: -6deg; translate: 0; }
+  51% { rotate: 17deg; translate: 0 -.35px; }
+  80% { rotate: -9deg; translate: 0 .36px; }
+}
+@keyframes harbor-buoy-waterline {
+  0%, 100% { clip-path: inset(0 0 9%); }
+  37% { clip-path: inset(0 0 0); }
+  74% { clip-path: inset(0 0 21%); }
+}
+@keyframes harbor-buoy-light-reflection {
+  0%, 100% { translate: 0 4%; scale: .91 .88; }
+  42% { translate: 6% 12%; scale: 1.14 1.2; }
+  71% { translate: 4% 9%; scale: 1.04 1.07; }
+}
+@keyframes harbor-quay-return {
+  0%, 52%, 100% { translate: 0 -4%; opacity: 0; scale: .93 .86; }
+  62% { translate: 0 2%; opacity: .56; }
+  84% { translate: 1.4% 45%; scale: 1.06 1.05; opacity: .19; }
+  93% { translate: 2.3% 65%; opacity: 0; }
+}
+@keyframes harbor-port-light-reflection {
+  0%, 100% { mask-position: 0 0; translate: -.9% 0; }
+  50% { mask-position: 0 3px; translate: 3% 2%; }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .patrol-offshore-whitecaps::before { animation: harbor-whitecap-drift var(--harbor-wind); animation-delay: .15s; }
+  .patrol-offshore-whitecaps::after { animation: harbor-whitecap-drift 9.3s linear -5.2s infinite; }
+  .patrol-crane-hook { animation: harbor-crane-transfer 49s ease-in-out -2.8s infinite; }
+  .patrol-windsock::after { animation: harbor-windsock-sway var(--harbor-wind); }
+  .patrol-breakwater-light::after { animation: harbor-beacon-pulse 6.3s linear -1s infinite; }
+  .patrol-moored-boat { animation: harbor-moored-rock var(--harbor-moored-cycle); }
+  .patrol-mooring-line { animation: harbor-mooring-tension var(--harbor-moored-cycle); }
+  .patrol-moored-fender { animation: harbor-fender-drag var(--harbor-moored-cycle); animation-delay: -1.5s; }
+  .patrol-moored-reflection { animation: harbor-reflection-ripple 4.4s ease-in-out -1.4s infinite; }
+  .patrol-crane-reflection { animation: harbor-crane-reflection 5.5s ease-in-out infinite; }
+  body[data-view="home"] .patrol-trawler-exhaust { animation: harbor-exhaust-drift var(--harbor-wind); animation-delay: -.5s; }
+  body[data-view="home"] .patrol-vessel-flag { animation: harbor-vessel-flag 3.7s ease-in-out -.4s infinite; }
+  body[data-view="home"] .patrol-bow-crest { animation: harbor-bow-crest var(--bow-cycle); }
+  body[data-view="home"] .patrol-photo[data-wake-reflecting] .patrol-wake-sun-trail::before {
+    animation: harbor-wake-afterglow 3.1s ease-out both;
+  }
+  body[data-view="home"] .patrol-dusk { animation: harbor-dusk-arrive 32s ease-in-out 30s both; }
+  body[data-view="home"] .patrol-dusk-lamps { opacity: 1; }
+  body[data-view="home"] .patrol-dusk-lamps::before { animation: harbor-dusk-lamp 1.9s ease-out 47s both; }
+  body[data-view="home"] .patrol-dusk-lamps::after { animation: harbor-dusk-lamp 2.1s ease-out 50s both; }
+  body[data-view="home"] .patrol-dock-brake { animation: harbor-dock-brake var(--harbor-dock-cycle); }
+  .patrol-dock-puddle::before { animation: harbor-dock-wheel-ripple var(--harbor-dock-cycle); }
+  .patrol-dock-puddle::after { animation: harbor-dock-rear-ripple var(--harbor-dock-cycle); }
+  .patrol-dock-worker { animation: harbor-dock-worker-walk var(--harbor-dock-cycle); }
+  .patrol-dock-worker::before { animation: harbor-dock-worker-shadow var(--harbor-dock-cycle); }
+  .patrol-dock-worker::after { animation: harbor-dock-worker-bob .91s ease-in-out infinite; }
+  .patrol-dock-worker-leg { animation: harbor-dock-worker-step .91s ease-in-out infinite; }
+  .patrol-quay-foam::after { animation: harbor-quay-return 5.9s ease-out -2.8s infinite; }
+  .patrol-buoy-marker {
+    animation: patrol-buoy-bob 4.9s ease-in-out -.8s infinite, harbor-buoy-waterline 4.9s ease-in-out -.8s infinite;
+  }
+  .patrol-harbor-buoy::after { animation: harbor-buoy-light-reflection 4.9s ease-in-out -.8s infinite; }
+  .patrol-port-night::before {
+    animation: harbor-dusk-lamp 2.6s ease-out 47.6s both, harbor-port-light-reflection 4.3s ease-in-out 47.8s infinite;
+  }
+  .patrol-port-night::after {
+    animation: harbor-dusk-lamp 2.7s ease-out 50.6s both, harbor-port-light-reflection 5.1s ease-in-out 50.9s infinite;
+  }
+  .patrol-port-windows::before { animation: harbor-dusk-lamp 2.5s ease-out 49.1s both; }
+  .patrol-port-windows::after { animation: harbor-dusk-lamp 2.1s ease-out 54.4s both; }
+}

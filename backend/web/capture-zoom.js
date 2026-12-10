@@ -53,7 +53,8 @@ export function createCaptureZoom(frame, photo) {
   resetButton.addEventListener("click", reset);
 
   frame.addEventListener("pointerdown", event => {
-    if (scale <= 1 || event.button !== 0 || !event.isPrimary || tools.contains(event.target)) return;
+    if (scale <= 1 || event.button !== 0 || !event.isPrimary || tools.contains(event.target)
+      || frame.hasAttribute("aria-busy")) return;
     drag = { id: event.pointerId, startX: event.clientX - x, startY: event.clientY - y };
     frame.classList.add("is-dragging");
     frame.setPointerCapture(event.pointerId);
@@ -81,5 +82,11 @@ export function createCaptureZoom(frame, photo) {
   });
 
   new ResizeObserver(render).observe(frame);
-  return { reset, refresh: render };
+  return {
+    refresh: render,
+    setPhoto(next) {
+      photo = next;
+      reset();
+    },
+  };
 }

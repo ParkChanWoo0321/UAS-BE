@@ -14,6 +14,8 @@ const fragmentSource = `
   uniform vec3 phase;
   uniform vec2 sterns[3];
   uniform float wakeStrength;
+  uniform float bowStrength;
+  uniform float attention;
   varying vec2 surface;
 
   vec2 wakeSurface(vec2 stern, float length, float course, float width, float swellOffset, float ripple) {
@@ -37,6 +39,19 @@ const fragmentSource = `
     return vec2(rippleShift, foam);
   }
 
+  vec2 bowSurface(vec2 bow, float swellOffset, float ripple) {
+    vec2 offset = surface - bow;
+    float along = offset.x / 0.075;
+    if (along < -0.10 || along > 1.0 || abs(offset.y) > 0.031) return vec2(0.0);
+
+    float distance = max(0.0, along);
+    float spread = 0.002 + 0.021 * distance;
+    float across = abs(offset.y + swellOffset * distance * 0.55);
+    float crest = 1.0 - smoothstep(0.0007, 0.0036, abs(across - spread));
+    float fade = smoothstep(-0.10, 0.07, along) * (1.0 - smoothstep(0.19, 1.0, distance));
+    return vec2(0.0011 * sin(ripple + 0.35), 0.36) * crest * fade;
+  }
+
   void main() {
     const float waveStrength = 0.88;
     float distanceFade = mix(0.32, 1.0, smoothstep(0.15, 0.96, surface.y));
@@ -52,6 +67,10 @@ const fragmentSource = `
       wake = wakeSurface(sterns[0], 0.22, -0.065, 0.024, swellOffset, ripple)
         + 0.78 * wakeSurface(sterns[1], 0.23, -0.072, 0.018, swellOffset, ripple)
         + 0.68 * wakeSurface(sterns[2], 0.115, -0.023, 0.013, swellOffset, ripple);
+      if (bowStrength > 0.0) {
+        // The target vessel's bow sits left of its stern in the scene.
+        wake += bowSurface(sterns[0] - vec2(0.095, 0.006), swellOffset, ripple) * bowStrength;
+      }
     }
     vec2 wakeDisplacement = vec2(0.25, 1.0) * wake.x * wakeStrength;
     // Use the same left-aligned 188% by 118% photo crop as the harbor background.
@@ -62,7 +81,12 @@ const fragmentSource = `
     float reflectedLight = smoothstep(0.12, 0.46, luminance);
     float crest = pow(max(cos(ripple), 0.0), 4.0);
     float shade = 0.034 * cos(swell) + 0.022 * cos(crossSwell) + 0.045 * crest;
-    water += vec3(0.76, 0.88, 0.96) * reflectedLight * shade * waveStrength;
+    water += vec3(0.76, 0.88, 0.96) * reflectedLight * shade * waveStrength * mix(1.0, 0.81, attention);
+
+    float harborBand = smoothstep(0.25, 0.39, surface.x) * (1.0 - smoothstep(0.44, 0.60, surface.x))
+      * smoothstep(0.24, 0.34, surface.y);
+    float harborGlint = harborBand * smoothstep(0.20, 0.40, luminance) * (0.013 + 0.049 * crest);
+    water += vec3(0.94, 0.78, 0.53) * harborGlint * mix(1.0, 0.48, attention);
 
     float foamGrain = smoothstep(0.13, 0.40, luminance);
     float wakeHighlights = wake.y * wakeStrength * foamGrain * mix(0.23, 1.0, crest);
@@ -109,8 +133,9 @@ function createRenderer(canvas, image, wakeAnchors, wakes) {
   const phase = gl.getUniformLocation(program, "phase");
   const sterns = gl.getUniformLocation(program, "sterns[0]");
   const wakeStrength = gl.getUniformLocation(program, "wakeStrength");
+  const bowStrength = gl.getUniformLocation(program, "bowStrength");
+  const attention = gl.getUniformLocation(program, "attention");
   const sternPositions = new Float32Array(wakeAnchors.length * 2);
-  const start = performance.now();
   const turn = Math.PI * 2;
   let lastWakeRevision = -1;
   let lastViewportWidth;
@@ -127,7 +152,7 @@ function createRenderer(canvas, image, wakeAnchors, wakes) {
     lastViewportWidth = window.innerWidth;
   }
 
-  return (now) => {
+  return (elapsed) => {
     const displayWidth = canvas.clientWidth;
     if (!displayWidth) return;
     const width = Math.min(1280, displayWidth);
@@ -141,18 +166,21 @@ function createRenderer(canvas, image, wakeAnchors, wakes) {
     if (wakes.strength && (lastWakeRevision !== wakes.revision || lastViewportWidth !== window.innerWidth)) {
       positionWakes();
     }
-    const time = (now - start) / 1000;
+    const time = elapsed / 1000;
     gl.uniform3f(phase, time * 1.15 % turn, time * 1.5 % turn, time * 2.05 % turn);
     gl.uniform1f(wakeStrength, wakes.strength);
+    gl.uniform1f(bowStrength, wakes.bowStrength);
+    gl.uniform1f(attention, wakes.attention);
     gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
   };
 }
 
 export function createWaterMotion(surface, wakeAnchors) {
   const canvas = surface.querySelector("canvas");
-  const wakes = { strength: 0, revision: 0 };
+  const wakes = { strength: 0, bowStrength: 0, attention: 0, revision: 0 };
   let renderer;
   let frame = 0;
+  let elapsed = 0;
   let lastDraw = 0;
 
   function stop() {
@@ -162,7 +190,8 @@ export function createWaterMotion(surface, wakeAnchors) {
 
   function draw(now) {
     if (now - lastDraw >= 32) {
-      renderer(now);
+      elapsed += now - lastDraw;
+      renderer(elapsed);
       lastDraw = now;
     }
     frame = requestAnimationFrame(draw);
@@ -184,11 +213,14 @@ export function createWaterMotion(surface, wakeAnchors) {
       }
       if (!renderer) return;
       surface.dataset.renderer = "webgl";
-      renderer(performance.now());
+      lastDraw = performance.now();
+      renderer(elapsed);
       frame = requestAnimationFrame(draw);
     },
-    updateWakePace(progress) {
+    updateWakePace(progress, bowStrength, attention) {
       wakes.strength = 0.40 + 0.60 * (1 - progress) ** 0.48;
+      wakes.bowStrength = bowStrength;
+      wakes.attention = attention;
       wakes.revision++;
     },
     stop,

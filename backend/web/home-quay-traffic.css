@@ -1,0 +1,432 @@
+@property --quay-distance {
+  syntax: "<number>";
+  inherits: true;
+  initial-value: 0;
+}
+
+@property --quay-shift {
+  syntax: "<length>";
+  inherits: true;
+  initial-value: 0px;
+}
+
+@property --quay-effort {
+  syntax: "<number>";
+  inherits: true;
+  initial-value: 0;
+}
+
+@property --quay-steering {
+  syntax: "<angle>";
+  inherits: true;
+  initial-value: 0deg;
+}
+
+@property --quay-stride {
+  syntax: "<number>";
+  inherits: true;
+  initial-value: 0;
+}
+
+.patrol-quay-activity {
+  position: absolute;
+  inset: 0;
+  /* Keep percentage motion paths registered to the photo while the home view is hidden. */
+  visibility: hidden;
+  pointer-events: none;
+}
+
+/* Keep the city road in frame when a tall desktop window crops the left side of the photo. */
+body[data-view="home"] .patrol-photo {
+  left: max(50%, calc(75cqh - 66px));
+}
+
+body[data-view="home"] .patrol-backdrop::after {
+  --road-photo-width: max(100cqw, 150cqh);
+  --road-photo-left: max(calc((100cqw - var(--road-photo-width)) / 2), -66px);
+  /* Reveal the existing shaded pavement through the foreground wash. */
+  mask-image: radial-gradient(ellipse 7.1cqw 11cqh at calc(var(--road-photo-left) + var(--road-photo-width) * .078) 25%,
+    #000a 12%, #000 100%);
+}
+
+.patrol-quay-vehicle-route, .patrol-quay-worker-route {
+  position: absolute;
+  inset: 0;
+}
+
+.patrol-quay-access {
+  opacity: min(
+    clamp(0, (var(--quay-distance) - var(--quay-door-hidden)) / var(--quay-door-length), 1),
+    clamp(0, (100 - var(--quay-distance)) / var(--quay-side-exit, 1), 1)
+  );
+}
+
+.patrol-quay-facade, .patrol-city-occlusion {
+  position: absolute;
+  inset: 0;
+  background: url("alt/patrol-city-port.webp") left bottom / 188% 118% no-repeat;
+  filter: saturate(1.18);
+}
+
+.patrol-quay-facade--terminal {
+  clip-path: polygon(14.198% 31.90%, 18.482% 31.90%, 19.461% 33.971%,
+    18.971% 35.584%, 17.870% 36.045%, 15.667% 36.045%, 14.198% 35.584%);
+}
+
+.patrol-quay-facade--workshop {
+  clip-path: polygon(10.159% 60.014%, 13.464% 59.783%, 14.198% 60.475%,
+    13.586% 61.973%, 13.464% 63.586%, 10.036% 63.816%);
+}
+
+.patrol-quay-facade--corner {
+  clip-path: polygon(10.281% 41.692%, 11.138% 41.807%, 11.628% 42.383%,
+    11.872% 43.305%, 11.505% 44.226%, 11.628% 45.264%, 10.158% 45.840%, 9.179% 44.572%);
+}
+
+.patrol-quay-facade--utility {
+  clip-path: polygon(12.117% 44.918%, 12.852% 45.148%, 13.341% 44.803%, 14.198% 45.264%,
+    14.810% 45.148%, 14.932% 47.107%, 14.443% 48.721%, 12.362% 48.490%, 12.117% 47.453%);
+}
+
+.patrol-city-occlusion {
+  /* Reveal original leaves in front of passing cars, using the photo's own registration. */
+  mask: url("alt/patrol-road-foliage.svg") left bottom / 188% 118% no-repeat;
+  clip-path: inset(16% 84% 67% 0);
+}
+
+.patrol-quay-vehicle, .patrol-quay-vehicle-shadow, .patrol-quay-worker, .patrol-quay-worker-shadow {
+  position: absolute;
+  top: 0;
+  left: 0;
+  offset-path: var(--quay-path);
+  /* Keep the end on the same road when a browser wraps shape distances at 100%. */
+  offset-distance: min(calc(var(--quay-distance) * 1%), 99.99%);
+  offset-rotate: 0deg;
+  translate: var(--quay-shift);
+}
+
+/* Both cutouts use vehicles photographed on this quay, with the road anchored at the wheels. */
+.patrol-quay-vehicle {
+  width: var(--quay-vehicle-width);
+  aspect-ratio: var(--quay-vehicle-ratio);
+  offset-anchor: 50% 87%;
+  offset-rotate: calc(var(--quay-vehicle-angle) + var(--quay-steering));
+  background: url("alt/patrol-city-port.webp") var(--quay-sprite-position) / var(--quay-sprite-size) no-repeat;
+  clip-path: var(--quay-vehicle-outline);
+  filter: saturate(.85) brightness(calc(.97 - .24 * var(--harbor-dusk, 0)));
+}
+
+.patrol-quay-vehicle-shadow {
+  width: calc(var(--quay-vehicle-width) * var(--quay-shadow-scale));
+  aspect-ratio: 1.74;
+  offset-anchor: 34% 41%;
+  background:
+    radial-gradient(ellipse 29% 28% at 36% 39%, #172736b8 13%, #1c2b3aa8 57%, transparent),
+    radial-gradient(ellipse 45% 32% at 58% 55%, #233b527a 11%, #263c505a 55%, transparent 93%);
+  filter: blur(.5px);
+  opacity: calc(.96 - .36 * var(--harbor-dusk, 0));
+}
+
+:is(.patrol-quay-vehicle--title, .patrol-quay-vehicle--lower) .patrol-quay-vehicle {
+  offset-anchor: 50% 61%;
+  offset-rotate: auto -90deg;
+}
+
+/* The photo cutouts face down-coast. Use a roof/rear view for a return trip. */
+.patrol-quay-vehicle-route[data-quay-direction="return"] .patrol-quay-vehicle {
+  offset-rotate: auto 90deg;
+  background:
+    linear-gradient(90deg, #25394a60 0 11%, transparent 26% 74%, #25394a60 89%),
+    linear-gradient(90deg, transparent 4%, #8a5856 8% 15%, transparent 22% 78%, #8a5856 85% 92%, transparent 96%) 50% 6% / 93% 9% no-repeat,
+    linear-gradient(var(--quay-return-roof, #b9bdb7) 0 16%, #4a5e6b 18% 30%,
+      var(--quay-return-roof, #b9bdb7) 32% 70%, #6b7779 72% 83%, #a4aaa3 86% 94%, #454f55 96%);
+}
+
+.patrol-quay-worker-shadow {
+  width: clamp(5.4px, .78cqw, 11px);
+  aspect-ratio: 1.65;
+  offset-anchor: 28% 39%;
+  background: radial-gradient(ellipse at 41% 52%, #142433a8, #26384a70 43%, transparent 74%);
+  filter: blur(.4px);
+  opacity: calc(.91 - .32 * var(--harbor-dusk, 0));
+}
+
+.patrol-quay-worker {
+  width: clamp(4.6px, .60cqw, 8px);
+  aspect-ratio: .49;
+  offset-anchor: 50% 98%;
+  filter: brightness(calc(.94 - .24 * var(--harbor-dusk, 0)));
+}
+
+.patrol-quay-worker-torso {
+  position: absolute;
+  inset: 0 -7% 30%;
+  background:
+    radial-gradient(ellipse 28% 27% at 52% 14%, #d6c3a8 31%, #b29d82 61%, transparent 100%),
+    linear-gradient(91deg, transparent 32%, #dec88a 34% 42%, transparent 44%) 0 53% / 100% 18% no-repeat,
+    linear-gradient(100deg, #5e635c 3% 22%, var(--quay-vest, #c59c62) 30% 78%, #50585d 86%);
+  clip-path: polygon(35% 0, 67% 0, 77% 27%, 69% 33%, 88% 45%, 100% 82%, 79% 86%, 73% 66%,
+    69% 100%, 30% 100%, 26% 65%, 18% 85%, 3% 76%, 12% 45%, 34% 33%, 26% 25%);
+  translate: 0 calc(-.42px * abs(var(--quay-stride)) * var(--quay-effort));
+  scale: var(--quay-heading, 1) 1;
+}
+
+.patrol-quay-worker-leg {
+  position: absolute;
+  top: 58%;
+  left: 48%;
+  width: 26%;
+  height: 39%;
+  background: linear-gradient(#354555 0 82%, #253344 83%);
+  border-radius: 24% 20% 48% 42%;
+  transform-origin: 50% 10%;
+  rotate: calc(var(--quay-stride) * var(--quay-effort) * var(--quay-heading, 1) * 18deg);
+}
+
+.patrol-quay-worker-leg--far {
+  left: 27%;
+  background: linear-gradient(#475461 0 81%, #2b3945 82%);
+  rotate: calc(var(--quay-stride) * var(--quay-effort) * var(--quay-heading, 1) * -16deg);
+}
+
+.patrol-city-car {
+  --quay-vehicle-width: clamp(6.6px, .72cqw, 9.6px);
+  --quay-vehicle-ratio: 9 / 14;
+  --quay-sprite-size: 10971.43% 5389.47%;
+  --quay-sprite-position: 7.42444% 74.52736%;
+  --quay-vehicle-outline: polygon(23% 6%, 77% 2%, 88% 10%, 91% 72%, 83% 88%, 23% 94%,
+    8% 82%, 7% 63%, 13% 34%);
+  --city-nose-angle: 99deg;
+  --city-depth: calc((100 - var(--quay-distance)) / 100);
+  --city-perspective: clamp(.14, calc(var(--city-depth) * 1.35 - .1), 1.12);
+  opacity: clamp(0, calc((100 - var(--quay-distance)) / 9), 1);
+}
+
+.patrol-city-car[data-kind="truck"] {
+  --quay-vehicle-width: clamp(7px, .76cqw, 10px);
+  --quay-vehicle-ratio: 6 / 11;
+  --quay-sprite-size: 9035.29% 3792.59%;
+  --quay-sprite-position: 6.31995% 82.44734%;
+  --quay-vehicle-outline: polygon(35% 4%, 81% 1%, 89% 9%, 90% 75%, 79% 87%, 41% 95%,
+    19% 91%, 8% 78%, 8% 44%, 17% 25%);
+  --city-nose-angle: 100deg;
+}
+
+.patrol-city-car[data-kind="car"] {
+  --quay-vehicle-width: clamp(6.3px, .69cqw, 9px);
+  --quay-vehicle-ratio: 10 / 17;
+  --quay-sprite-size: 6981.82% 4876.19%;
+  --quay-sprite-position: 3.50066% 73.47956%;
+  --quay-vehicle-outline: polygon(23% 10%, 86% 1%, 98% 10%, 95% 38%, 82% 67%, 64% 86%,
+    36% 99%, 9% 95%, 1% 76%, 5% 52%, 14% 29%);
+  --city-nose-angle: 104deg;
+}
+
+/* The city cutouts retain the photo's roof and glass, with the original shadows clipped off. */
+.patrol-city-car .patrol-quay-vehicle {
+  offset-anchor: 50% 56%;
+  offset-rotate: auto calc(-1 * var(--city-nose-angle));
+  background: none;
+  clip-path: none;
+  filter: none;
+}
+
+/* Scale the paint around the wheel contact point. The path carrier stays at ground level. */
+.patrol-city-vehicle-art {
+  position: absolute;
+  inset: 0;
+  background: url("alt/patrol-city-port.webp") var(--quay-sprite-position) / var(--quay-sprite-size) no-repeat;
+  clip-path: var(--quay-vehicle-outline);
+  transform-origin: 50% 56%;
+  scale: var(--city-perspective);
+  filter: saturate(.78) brightness(calc(.83 + .14 * var(--city-depth) - .16 * var(--harbor-dusk, 0)));
+}
+
+.patrol-city-car .patrol-quay-vehicle-shadow {
+  width: calc(var(--quay-vehicle-width) * 1.52 * var(--city-perspective));
+  aspect-ratio: 2.65;
+  offset-anchor: 50% 50%;
+  offset-rotate: auto;
+  translate: .45px .5px;
+  background: radial-gradient(ellipse, #102130a6 11%, #16233162 49%, transparent 76%);
+  filter: blur(.35px);
+}
+
+/* Positive offset-distance points up the coast on both lanes. */
+.patrol-city-car[data-direction="north"] { --quay-path: var(--city-north-lane); }
+.patrol-city-car[data-direction="south"] { --quay-path: var(--city-south-lane); }
+
+.patrol-quay-vehicle--title {
+  --quay-vehicle-width: clamp(10.5px, 1.12cqw, 13.5px);
+  --quay-vehicle-ratio: 14 / 19;
+  --quay-shadow-scale: 1.59;
+  --quay-sprite-size: 10971.43% 5389.47%;
+  --quay-sprite-position: 7.42444% 74.52736%;
+  --quay-vehicle-outline: polygon(21% 5%, 79% 0, 93% 11%, 93% 74%, 79% 89%, 21% 95%, 7% 84%, 0 63%, 7% 32%, 14% 16%);
+  /* Both ends extend under the foreground of an actual dock building. */
+  --quay-path: shape(from 16.891% 33.971%,
+    curve to 16.768% 38.580% with 17.013% 35.469% / 17.013% 37.082%,
+    curve to 15.422% 41.461% with 16.523% 39.848% / 16.034% 40.770%,
+    curve to 13.953% 44.111% with 14.810% 42.152% / 13.953% 43.305%,
+    curve to 13.464% 46.877% with 13.953% 45.033% / 13.586% 46.070%);
+}
+
+.patrol-quay-worker--title {
+  --quay-vest: #cfa660;
+  --quay-door-hidden: 5;
+  --quay-door-length: 10;
+  --quay-side-exit: 9;
+  --quay-path: shape(from 15.667% 36.160%,
+    curve to 15.667% 38.580% with 15.911% 37.197% / 15.911% 37.889%,
+    curve to 14.688% 40.309% with 15.544% 39.110% / 15.177% 39.617%,
+    curve to 13.464% 43.766% with 14.320% 41.346% / 13.708% 42.729%,
+    curve to 11.505% 44.111% with 12.484% 44.111% / 11.750% 44.111%);
+}
+
+.patrol-quay-worker--alley {
+  --quay-vest: #baa362;
+  --quay-door-hidden: 1;
+  --quay-door-length: 13;
+  --quay-path: shape(from 15.911% 30.514%,
+    curve to 16.279% 28.670% with 15.973% 29.822% / 16.085% 29.166%,
+    curve to 17.870% 27.287% with 16.891% 27.863% / 17.258% 27.518%);
+}
+
+.patrol-quay-worker--office {
+  --quay-vest: #bfae7b;
+  --quay-door-hidden: 3;
+  --quay-door-length: 15;
+  --quay-path: shape(from 13.953% 60.936%,
+    curve to 15.299% 58.516% with 14.443% 60.129% / 15.177% 59.140%,
+    curve to 14.565% 56.787% with 15.422% 57.940% / 14.932% 57.479%);
+}
+
+.patrol-quay-vehicle--lower {
+  --quay-vehicle-width: clamp(10px, 1.04cqw, 13.5px);
+  --quay-vehicle-ratio: 17 / 27;
+  --quay-shadow-scale: 1.48;
+  --quay-return-roof: #b4a488;
+  --quay-sprite-size: 9035.29% 3792.59%;
+  --quay-sprite-position: 6.31995% 82.44734%;
+  --quay-vehicle-outline: polygon(35% 3.7%, 82% 0, 94% 7.4%, 94% 74%, 82% 89%, 41% 96%, 18% 93%, 6% 78%, 6% 44%, 12% 30%, 18% 15%);
+  /* Leave the blue workshop by its front opening and follow the west service lane. */
+  --quay-path: shape(from 12.607% 61.396%,
+    curve to 12.729% 64.854% with 12.484% 62.549% / 12.484% 63.701%,
+    curve to 12.974% 66.812% with 12.852% 65.545% / 12.974% 66.121%,
+    curve to 12.117% 69.348% with 12.974% 67.504% / 12.607% 68.311%,
+    curve to 10.771% 72.459% with 11.628% 70.385% / 10.893% 71.537%,
+    curve to 10.404% 77.068% with 10.608% 73.688% / 10.551% 75.301%,
+    curve to 9.914% 80.180% with 10.307% 78.105% / 10.062% 79.143%,
+    curve to 9.302% 84.904% with 9.689% 81.755% / 9.708% 83.329%,
+    curve to 5.508% 87.555% with 9.074% 85.788% / 6.446% 86.671%,
+    curve to 3.182% 90.320% with 4.530% 88.477% / 3.182% 89.398%,
+    curve to 3.427% 95.391% with 3.182% 92.010% / 3.324% 93.701%,
+    curve to 4.039% 102.420% with 3.570% 97.734% / 3.835% 100.077%);
+}
+
+.patrol-quay-worker--lower {
+  --quay-vest: #c79962;
+  --quay-door-hidden: 4;
+  --quay-door-length: 10;
+  --quay-path: shape(from 14.932% 71.998%,
+    curve to 16.095% 72.574% with 15.422% 71.998% / 15.911% 72.229%,
+    curve to 15.740% 77.068% with 15.948% 74.188% / 15.814% 75.801%,
+    curve to 15.911% 79.373% with 15.789% 78.106% / 15.911% 78.912%);
+}
+
+.patrol-quay-worker--berth {
+  --quay-vest: #a6a26e;
+  --quay-path: shape(from 16.095% 80.180%,
+    curve to 15.483% 85.711% with 15.911% 81.678% / 15.667% 83.752%,
+    curve to 12.117% 88.016% with 14.932% 86.748% / 13.831% 87.785%,
+    line to 3.917% 87.900%,
+    curve to 2.081% 89.859% with 2.938% 87.900% / 2.203% 88.822%,
+    curve to 2.203% 102.305% with 1.958% 94.238% / 2.203% 98.617%);
+}
+
+@keyframes patrol-quay-step {
+  0%, 100% { --quay-stride: -1; }
+  50% { --quay-stride: 1; }
+}
+
+.patrol-traffic-model {
+  position: absolute;
+  left: 50%;
+  top: 56%;
+  width: var(--traffic-model-width);
+  height: auto;
+  aspect-ratio: 1;
+  translate: -50% -57.2917%;
+  transform-origin: 50% 57.2917%;
+  --traffic-depth: 1;
+  scale: var(--traffic-depth) calc(var(--traffic-depth) * var(--traffic-vertical-scale, 1));
+  filter: blur(.43px) saturate(.93) brightness(calc(1.07 - .2 * var(--harbor-dusk, 0)));
+}
+
+.patrol-quay-vehicle--title, .patrol-quay-vehicle--lower { --axle-station: calc(var(--quay-distance) * 1%); }
+.patrol-dock-traffic { --axle-station: var(--harbor-dock-distance); }
+:is(.patrol-quay-vehicle--title, .patrol-quay-vehicle--lower, .patrol-dock-traffic) .patrol-traffic-model {
+  left: calc(50% + var(--axle-mid-x, 0px));
+  top: calc(56% + var(--axle-mid-y, 0px));
+}
+
+[data-upright-traffic] :is(.patrol-quay-vehicle-shadow, .patrol-city-vehicle-art, .patrol-dock-brake) {
+  display: none;
+}
+
+/* Read the road tangent even while a vehicle is waiting at its loading bay. */
+.patrol-quay-vehicle-route[data-upright-traffic] .patrol-quay-vehicle-shadow,
+.patrol-dock-traffic[data-upright-traffic] .patrol-dock-tangent {
+  display: block;
+  visibility: hidden;
+  width: 0;
+  height: 0;
+  translate: none;
+  offset-anchor: -8px 0;
+  offset-rotate: auto;
+}
+
+/* Sample both wheel axles on the same path and keep the endpoints inside the loading bay. */
+:is(.patrol-quay-vehicle-route, .patrol-dock-traffic)[data-upright-traffic] [data-axle-station] {
+  offset-anchor: 0 0;
+  offset-distance: clamp(0px, calc(var(--axle-station) + var(--axle-sign) * var(--axle-span, 4px)), 99.99%);
+}
+[data-axle-station="previous"] { --axle-sign: -1; }
+[data-axle-station="next"] { --axle-sign: 1; }
+[data-axle-station] > i { position: absolute; left: 8px; top: 0; width: 0; height: 0; }
+
+.patrol-quay-vehicle-route[data-upright-traffic] .patrol-quay-vehicle,
+body[data-view="home"] [data-upright-traffic] .patrol-dock-truck {
+  offset-anchor: 50% 56%;
+  offset-rotate: 0deg;
+  background: none;
+  clip-path: none;
+  filter: none;
+}
+
+[data-upright-traffic] .patrol-dock-truck::before,
+[data-upright-traffic] .patrol-dock-truck::after,
+[data-upright-traffic] .patrol-quay-vehicle::before,
+[data-upright-traffic] .patrol-quay-vehicle::after {
+  display: none;
+}
+
+.patrol-city-car {
+  /* The road scales with the underlying 3:2 photo, including in a cropped viewport. */
+  --traffic-model-width: max(1.44cqw, 2.16cqh);
+}
+.patrol-city-car .patrol-traffic-model {
+  --traffic-depth: var(--city-perspective);
+}
+.patrol-quay-vehicle--title { --traffic-model-width: clamp(31.5px, 3.54cqw, 43.5px); }
+.patrol-quay-vehicle--lower { --traffic-model-width: clamp(29.6px, 3.29cqw, 41.5px); }
+.patrol-dock-traffic { --traffic-model-width: clamp(22.4px, 2.34cqw, 29.5px); }
+
+@supports (offset-path: shape(from 0 0, line to 1px 1px)) {
+  @media (prefers-reduced-motion: no-preference) {
+    body[data-view="home"] .patrol-quay-activity { visibility: visible; }
+    :where(body[data-view="home"]) .patrol-quay-worker { animation: patrol-quay-step .91s ease-in-out infinite; }
+    .patrol-quay-worker--lower .patrol-quay-worker { animation-duration: 1.07s; animation-delay: -.28s; }
+    .patrol-quay-worker--berth .patrol-quay-worker { animation-duration: 1s; animation-delay: -.55s; }
+  }
+}

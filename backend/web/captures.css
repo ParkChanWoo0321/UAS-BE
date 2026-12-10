@@ -48,9 +48,9 @@
 }
 .capture-frame img {
   position: absolute; inset: 0; width: 100%; height: 100%;
-  object-fit: contain; user-select: none; transition: opacity var(--motion-fast);
+  object-fit: contain; user-select: none;
 }
-.capture-frame[aria-busy="true"] img { opacity: .68; }
+.capture-frame .capture-photo-outgoing { background: var(--map-ink); pointer-events: none; }
 .capture-frame.is-zoomed { cursor: grab; touch-action: none; }
 .capture-frame.is-dragging { cursor: grabbing; }
 .capture-frame:focus-visible { outline-offset: -4px; }
@@ -143,14 +143,6 @@
 #capture-name-form p { margin: 0; }
 #capture-name-form .actions { margin-top: 8px; }
 
-@keyframes capture-image-in {
-  from { opacity: .68; }
-  to { opacity: 1; }
-}
-@media (prefers-reduced-motion: no-preference) {
-  .capture-frame .is-revealing { animation: capture-image-in 240ms var(--motion-ease); }
-  .capture-media:has(.is-revealing) + .capture-detail { animation: capture-image-in 240ms var(--motion-ease); }
-}
 @media (hover: hover) and (prefers-reduced-motion: no-preference) {
   #run-capture-list .capture-choice[aria-pressed="false"]:hover img { scale: 1.025; }
 }

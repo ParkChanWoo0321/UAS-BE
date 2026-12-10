@@ -1,5 +1,5 @@
 import { openCaptureVideo } from "./capture-player.js?v=alt-video-name";
-import { createCaptureZoom } from "./capture-zoom.js?v=alt-view-controls";
+import { createCaptureZoom } from "./capture-zoom.js?v=capture-photo-transition";
 
 const byId = (id) => document.getElementById(id);
 const section = byId("captures");
@@ -7,7 +7,7 @@ const status = byId("capture-status");
 const gallery = byId("capture-list");
 const empty = byId("capture-empty");
 const browser = byId("capture-browser");
-const photo = byId("capture-photo");
+let photo = byId("capture-photo");
 const photoFrame = photo.closest(".capture-frame");
 const photoZoom = createCaptureZoom(photoFrame, photo);
 const photoError = byId("capture-photo-error");
@@ -56,7 +56,9 @@ let revision = 0;
 let rendered = "";
 let records = [];
 let collectionEnabled;
+export let captureRouteReady;
 let selectedKey;
+let requestedPhoto;
 let pageRequest;
 let editingKey;
 let changing = false;
@@ -129,6 +131,44 @@ function renderTrainingLink(item) {
   }
 }
 
+async function showPhoto(path) {
+  if (requestedPhoto?.getAttribute("src") === path) return;
+  const next = new Image();
+  requestedPhoto = next;
+  next.src = path;
+  photoFrame.querySelector(".capture-photo-outgoing")?.remove();
+  photoError.hidden = true;
+  photoLoading.hidden = false;
+  photoFrame.setAttribute("aria-busy", "true");
+  photoZoom.refresh();
+
+  let ready = true;
+  try { await next.decode(); }
+  catch { ready = false; }
+  if (requestedPhoto !== next) return;
+
+  const previous = photo;
+  const fade = ready && previous.naturalWidth && !previous.classList.contains("is-unavailable") && allowMotion.matches;
+  next.id = previous.id;
+  next.alt = previous.alt;
+  next.draggable = false;
+  next.classList.toggle("is-unavailable", !ready);
+  previous.removeAttribute("id");
+  previous.before(next);
+  photo = next;
+  photoFrame.removeAttribute("aria-busy");
+  photoLoading.hidden = true;
+  photoError.hidden = ready;
+  photoZoom.setPhoto(next);
+
+  if (fade) {
+    previous.alt = "";
+    previous.setAttribute("aria-hidden", "true");
+    previous.classList.add("capture-photo-outgoing");
+    previous.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 180, easing: "ease-out" }).onfinish = () => previous.remove();
+  } else previous.remove();
+}
+
 function showCapture(item) {
   const changed = selectedKey !== captureKey(item);
   selectedKey = captureKey(item);
@@ -144,19 +184,7 @@ function showCapture(item) {
   }
   const path = "/api/captures/" + captureKey(item);
   const photoPath = path + "/photo";
-  if (photo.getAttribute("src") !== photoPath) {
-    photo.classList.remove("is-unavailable", "is-revealing");
-    photoError.hidden = true;
-    photoLoading.hidden = false;
-    photoFrame.setAttribute("aria-busy", "true");
-    photoZoom.reset();
-    photo.src = photoPath;
-    if (photo.complete && photo.currentSrc === photo.src) {
-      photoFrame.removeAttribute("aria-busy");
-      photoLoading.hidden = true;
-      photoZoom.refresh();
-    }
-  }
+  showPhoto(photoPath);
   original.href = photoPath;
   byId("capture-preview-title").textContent = "선박 " + item.boats + "척 감지";
   captureTime.dateTime = item.captured_at;
@@ -290,22 +318,6 @@ function record(item) {
   return row;
 }
 
-photo.addEventListener("load", () => {
-  photoFrame.removeAttribute("aria-busy");
-  photoLoading.hidden = true;
-  photo.classList.toggle("is-revealing", allowMotion.matches);
-  photoZoom.refresh();
-});
-photo.addEventListener("animationend", (event) => {
-  if (event.animationName === "capture-image-in") photo.classList.remove("is-revealing");
-});
-photo.addEventListener("error", () => {
-  photoFrame.removeAttribute("aria-busy");
-  photoLoading.hidden = true;
-  photo.classList.add("is-unavailable");
-  photoError.hidden = false;
-  photoZoom.reset();
-});
 watch.addEventListener("click", () => {
   if (pageRequest) return;
   const item = records.find(record => captureKey(record) === selectedKey);
@@ -325,7 +337,10 @@ function renderRecords(items, request) {
   }
   const item = request ? (request.last ? items.at(-1) : items[0])
     : items.find((entry) => captureKey(entry) === selectedKey) ?? items[0];
-  if (!item) selectedKey = undefined;
+  if (!item) {
+    selectedKey = undefined;
+    requestedPhoto = undefined;
+  }
   else if (request || key !== rendered) showCapture(item);
   rendered = key;
   const filtered = filters.size > 0;
@@ -504,7 +519,7 @@ function loadFilters() {
   ++revision;
   pageRequest = undefined;
   if (section.hidden) {
-    refresh();
+    captureRouteReady = refresh();
     return;
   }
   const query = new URLSearchParams(location.hash.split("?")[1] || "");
@@ -525,7 +540,7 @@ function loadFilters() {
   filterDate.value = filters.get("date") || "";
   filterRun.value = filters.get("run_id") || "";
   clearFilter.disabled = !filters.size;
-  refresh();
+  captureRouteReady = refresh();
 }
 
 function applyFilters(query) {

@@ -166,24 +166,77 @@ body:is(:not([data-view]), [data-view="home"]) .app-header {
   filter: drop-shadow(0 0 4px #b3d4ff6b) brightness(1.09);
 }
 .brand { display: inline-flex; justify-self: start; align-items: center; gap: 8px; min-width: 0; max-width: 100%; color: var(--header-ink); text-decoration: none; }
-.brand-emblem { display: grid; place-items: center; flex: none; width: 50px; height: 44px; }
+.brand-emblem { position: relative; display: grid; place-items: center; flex: none; width: 50px; height: 44px; }
+.brand-emblem::after {
+  position: absolute;
+  inset: 0;
+  mask: url("alt/emblem.png") center / 100% auto no-repeat;
+  background: linear-gradient(110deg, transparent 42%, #c3e8ff22 47%, #e5f6ffad 51%, transparent 59%) 100% / 240% 100%;
+  opacity: 0;
+  content: "";
+}
 .brand-emblem img { width: 50px; height: auto; transition: scale var(--motion-standard) var(--motion-ease); }
 .brand-wordmark {
   min-width: 0;
   font: 700 clamp(14px, 1.35vw, 20px)/1.15 "Space Grotesk", sans-serif;
   overflow-wrap: anywhere;
 }
-.workspace-tabs { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; }
+.workspace-tabs {
+  --tabs-gap: 12px;
+  --nav-edge: calc((100% - 2 * var(--tabs-gap)) / 6);
+  position: relative;
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: var(--tabs-gap);
+}
 .workspace-tabs a { position: relative; display: grid; min-height: 45px; place-items: center; border: 1px solid transparent; border-radius: 9px; color: var(--header-muted); font-weight: 500; text-decoration: none; white-space: nowrap; transition: background-color var(--motion-fast), border-color var(--motion-fast), color var(--motion-fast); }
+.workspace-tabs::after, .workspace-tabs a::after {
+  position: absolute;
+  bottom: 6px;
+  width: 18px;
+  height: 2px;
+  border-radius: 2px;
+  background: var(--header-accent);
+  pointer-events: none;
+  content: "";
+}
+.workspace-tabs::after {
+  left: var(--nav-center, 50%);
+  translate: -50%;
+  opacity: 0;
+  transition: left 200ms var(--motion-ease), opacity var(--motion-fast);
+}
 .workspace-tabs a::after {
-  position: absolute; inset: auto 0 5px; width: 18px; height: 2px; margin: auto;
-  border-radius: 2px; background: var(--header-accent); content: ""; opacity: 0; scale: .45 1;
-  transition: opacity var(--motion-fast), scale var(--motion-standard) var(--motion-ease);
+  inset-inline: 0;
+  bottom: 5px;
+  margin-inline: auto;
+  opacity: 0;
 }
 .workspace-tabs a:hover { background: var(--header-hover); color: var(--header-ink); }
 .workspace-tabs a:is([aria-current="page"], .is-section-current) { background: var(--header-selected); border-color: var(--header-edge); color: var(--header-accent); font-weight: 700; }
-.workspace-tabs a:is([aria-current="page"], .is-section-current)::after { opacity: .78; scale: 1; }
-.workspace-tabs a:not([aria-current]):is(:hover, :focus-visible)::after { opacity: .42; scale: .82 1; }
+.workspace-tabs:has(#mission-tab:is([aria-current], .is-section-current)) { --nav-center: var(--nav-edge); }
+.workspace-tabs:has(#training-tab:is([aria-current], .is-section-current)) { --nav-center: calc(100% - var(--nav-edge)); }
+.workspace-tabs:has(#mission-tab:hover) { --nav-center: var(--nav-edge); }
+.workspace-tabs:has(#captures-tab:hover) { --nav-center: 50%; }
+.workspace-tabs:has(#training-tab:hover) { --nav-center: calc(100% - var(--nav-edge)); }
+.workspace-tabs:has(#mission-tab:focus-visible) { --nav-center: var(--nav-edge); }
+.workspace-tabs:has(#captures-tab:focus-visible) { --nav-center: 50%; }
+.workspace-tabs:has(#training-tab:focus-visible) { --nav-center: calc(100% - var(--nav-edge)); }
+.workspace-tabs:has(a:is([aria-current], .is-section-current, :hover, :focus-visible))::after { opacity: .78; }
+.workspace-tabs:has([data-route-pending])::after { opacity: 0; }
+.workspace-tabs a[data-route-pending]::after { opacity: .84; }
+.home-capture-indicator {
+  position: absolute;
+  inset: auto 0 5px;
+  width: 23px;
+  height: 2px;
+  margin-inline: auto;
+  border-radius: 2px;
+  background: #b7e9ff;
+  box-shadow: 0 0 7px #8bd4ff9e;
+  opacity: 0;
+  pointer-events: none;
+}
 .connections {
   display: grid;
   grid-template-columns: repeat(2, minmax(114px, auto));
@@ -261,11 +314,14 @@ body[data-view="mission"] .operation-notice.past-run { display: block; }
   container-type: size;
   overflow: clip;
   pointer-events: none;
+  background: linear-gradient(150deg, #132d43, #24455f 62%, #17364d);
 }
 .patrol-backdrop::after { position: absolute; inset: 0; content: ""; background: var(--workspace-wash); }
 body:is(:not([data-view]), [data-view="home"]) .patrol-backdrop::after {
   background: linear-gradient(90deg, #081827a8 0%, #0b1b2da6 32%, #0b1b2d50 61%, #102a3c08 100%);
 }
+body[data-view="home"] .patrol-backdrop::after { opacity: calc(1 - .22 * var(--harbor-dusk, 0)); }
+.patrol-backdrop:not([data-photo-ready]) :is(.patrol-photo, .patrol-seabirds) { opacity: 0; }
 .patrol-photo {
   position: absolute;
   left: 50%;
@@ -312,7 +368,7 @@ body:is(:not([data-view]), [data-view="home"]) .patrol-backdrop::after {
   background: linear-gradient(135deg, #2a5574ed, #1a3658ef);
   box-shadow: 0 5px 14px #07172e5c, inset 0 1px #cce6ff20;
 }
-.home-copy .button:hover {
+.home-copy .button:is(:hover, :focus-visible) {
   border-color: #c0def7b3;
   background: linear-gradient(135deg, #396e91f0, #23446bef);
 }
@@ -321,10 +377,11 @@ body:is(:not([data-view]), [data-view="home"]) .patrol-backdrop::after {
   margin: 8px 0 0 4px; color: #eef5fd; font-size: 13px; font-weight: 600;
   text-decoration: none;
 }
-.home-recent span { text-decoration: underline; text-decoration-color: #d8ecff80; text-underline-offset: 4px; }
-.home-recent:is(:hover, :focus-visible) span { text-decoration-color: currentColor; }
-.home-copy .button::after, .home-recent::after {
-  width: 7px; height: 7px; margin-right: 2px; content: "";
+.home-recent > :first-child { text-decoration: underline; text-decoration-color: #d8ecff80; text-underline-offset: 4px; }
+.home-recent:is(:hover, :focus-visible) > :first-child { text-decoration-color: currentColor; }
+.home-action-arrow {
+  width: 7px; height: 7px; margin-right: 2px;
+  flex: none;
   border: solid #d8ecff; border-width: 1.5px 1.5px 0 0; rotate: 45deg;
 }
 .mission-workspace, .history-workspace {
@@ -405,10 +462,11 @@ input[type="number"] { font-family: var(--mono); }
   background: #101f31e8; color: var(--ink); font-size: 12px; pointer-events: none;
 }
 .map-imagery-status:empty { display: none; }
-.map-target-pulse {
+.map-target-pulse, .map-home-pulse {
   position: absolute; width: 38px; height: 38px; border: 2px solid #ffc18e; border-radius: 50%;
   translate: -50% -50%; opacity: 0; pointer-events: none;
 }
+.map-home-pulse { border-color: #a5cffe; }
 
 .mission-actions { display: flex; justify-content: space-between; gap: 12px; align-items: center; margin-top: 13px; }
 #mission-feedback { margin-inline-start: auto; text-align: end; }
@@ -649,9 +707,9 @@ dialog.flight-camera-dialog {
   from { opacity: .8; translate: 0 6px; }
   to { opacity: 1; translate: 0 0; }
 }
-@keyframes status-ring {
-  from { opacity: .8; scale: .68; }
-  to { opacity: 0; scale: 1.45; }
+@keyframes flight-step-highlight {
+  from { background-color: #3c627e; border-color: #aeebf4; }
+  to { background-color: #25415de8; border-color: #8adeef75; }
 }
 @keyframes success-check-in {
   from { opacity: 0; scale: .5; }
@@ -665,9 +723,61 @@ dialog.flight-camera-dialog {
   from { opacity: .64; scale: .965; }
   to { opacity: 1; scale: 1; }
 }
+@keyframes home-camera-approach {
+  from { scale: 1; }
+  to { scale: 1.018; }
+}
+@keyframes home-mission-wash {
+  from { opacity: .51; }
+  to { opacity: 1; }
+}
+@keyframes home-recent-reveal {
+  from { opacity: 0; translate: 0 4px; }
+  to { opacity: 1; translate: 0; }
+}
+@keyframes home-brand-glint {
+  0% { background-position: 100% 50%; opacity: 0; }
+  28%, 68% { opacity: .85; }
+  100% { background-position: 0 50%; opacity: 0; }
+}
+@keyframes home-status-check {
+  0%, 100% { opacity: .59; box-shadow: 0 0 0 2px #b8d9fa18; }
+  48% { opacity: 1; box-shadow: 0 0 0 4px #b8d9fa42; }
+}
+@keyframes route-pending-shift {
+  0%, 100% { translate: -9px; scale: .62 1; }
+  50% { translate: 9px; scale: 1.14 1; }
+}
 
 @media (prefers-reduced-motion: no-preference) {
-  .home-copy { animation: content-enter 420ms var(--motion-ease); }
+  .patrol-backdrop :is(.patrol-photo, .patrol-seabirds) { transition: opacity 420ms var(--motion-ease); }
+  .workspace-tabs a[data-route-pending]::after { animation: route-pending-shift 940ms ease-in-out infinite; }
+  .skip-link:focus { animation: content-enter 165ms var(--motion-ease); }
+  .patrol-photo { scale: 1.018; }
+  body[data-view="home"] .patrol-photo {
+    animation: home-camera-approach 1.05s var(--motion-ease) both, harbor-cloud-drift 36s ease-in-out -9s infinite;
+  }
+  body[data-route-from-home] .patrol-backdrop::after {
+    animation: home-mission-wash 380ms var(--motion-ease);
+  }
+  body[data-route-from-home] :is(#mission, #captures, #training):not([hidden]) {
+    animation: view-appear 370ms var(--motion-ease);
+  }
+  .home-copy h1 { animation: home-recent-reveal 260ms var(--motion-ease) backwards; }
+  .home-copy p { animation: home-recent-reveal 260ms var(--motion-ease) 55ms backwards; }
+  #home-primary { animation: home-recent-reveal 260ms var(--motion-ease) 110ms backwards; }
+  body[data-view="home"] .home-recent:not([hidden]) {
+    animation: home-recent-reveal var(--motion-standard) var(--motion-ease) both;
+  }
+  .home-action-arrow { transition: translate var(--motion-fast) var(--motion-ease); }
+  .home-copy :is(#home-primary, .home-recent):focus-visible .home-action-arrow { translate: 4px; }
+  .home-copy #home-primary:active .home-action-arrow { translate: 7px; }
+  body[data-view="home"] .brand:is(:hover, :focus-visible) .brand-emblem::after {
+    animation: home-brand-glint 560ms var(--motion-ease);
+  }
+  body[data-view="home"] .connection-card:not([data-tone])::before {
+    animation: home-status-check 1.75s ease-in-out 560ms infinite;
+  }
   :where(#mission, #saved-missions, #history, #run-detail, #captures, #training-dashboard, #training-history, #editor):not([hidden]) {
     animation: view-appear var(--motion-standard) var(--motion-ease);
   }
@@ -675,12 +785,7 @@ dialog.flight-camera-dialog {
     animation: content-enter 320ms var(--motion-ease) 35ms backwards;
   }
   :where(button:enabled, a.button, label.button:not(:has(input:disabled))):active { scale: .98; }
-  .flight-progress .current .step-name::before {
-    position: absolute; top: calc(50% - 6px); left: -3px;
-    width: 12px; height: 12px; border: 1px solid #9ee9f5; border-radius: 50%;
-    content: ""; pointer-events: none; opacity: 0;
-    animation: status-ring 760ms var(--motion-ease) 2;
-  }
+  .flight-progress li.current { animation: flight-step-highlight 260ms ease-out; }
   .status-success::before { animation: success-check-in 240ms var(--motion-ease) backwards; }
   dialog[open] { animation: content-enter 210ms var(--motion-ease); }
   dialog.flight-camera-dialog[open] {
@@ -689,11 +794,18 @@ dialog.flight-camera-dialog {
   }
   dialog[open]::backdrop { animation: backdrop-appear 180ms ease-out; }
 }
+@media (pointer: fine) and (prefers-reduced-motion: no-preference) {
+  body[data-view="home"] .patrol-photo {
+    transform: translate(var(--home-pointer-x, 0px), var(--home-pointer-y, 0px)) scale(1.006);
+    transition: opacity 420ms var(--motion-ease), transform 310ms var(--motion-ease);
+  }
+}
 @media (hover: hover) and (prefers-reduced-motion: no-preference) {
   .brand:hover .brand-emblem img { scale: 1.055; }
   :where(button:enabled, a.button, label.button:not(:has(input:disabled))):hover { translate: 0 -1px; }
-  :where(.route-button, .home-copy .button, .home-recent)::after { transition: translate var(--motion-fast) var(--motion-ease); }
-  :where(.route-button, .home-copy .button, .home-recent):hover::after { translate: 2px; }
+  .home-copy :is(#home-primary, .home-recent):hover .home-action-arrow { translate: 4px; }
+  .route-button::after { transition: translate var(--motion-fast) var(--motion-ease); }
+  .route-button:hover::after { translate: 2px; }
 }
 
 @media (max-width: 1150px) {
@@ -706,7 +818,7 @@ dialog.flight-camera-dialog {
 @media (max-width: 860px) {
   :root { --header-height: 108px; }
   .app-header { grid-template-columns: 1fr auto; gap: 0 12px; padding: 6px 18px; }
-  .workspace-tabs { grid-row: 2; grid-column: 1 / -1; gap: 3px; }
+  .workspace-tabs { --tabs-gap: 3px; grid-row: 2; grid-column: 1 / -1; }
   .workspace-tabs a { min-height: 38px; font-size: 13px; }
   .connection-card { padding-inline: 8px; }
 }

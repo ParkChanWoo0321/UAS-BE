@@ -959,6 +959,8 @@ async function locateSample(id, destination) {
   }
 }
 
+export let trainingRouteReady;
+
 async function openDataset() {
   const destination = location.hash;
   const [route, search] = destination.slice(1).split("?", 2);
@@ -978,7 +980,7 @@ async function openDataset() {
     page = 0;
   }
   const dataset = refreshDataset();
-  if (!linked) return;
+  if (!linked) return dataset;
   try {
     const [item, loaded] = await Promise.all([request("/samples/" + sample), dataset]);
     if (loaded && location.hash === destination) await locateSample(item.id, destination).catch(() => {});
@@ -991,7 +993,11 @@ async function openDataset() {
   }
 }
 
-window.addEventListener("hashchange", openDataset);
-openDataset();
+function loadTrainingRoute() {
+  trainingRouteReady = openDataset();
+}
+
+window.addEventListener("hashchange", loadTrainingRoute);
+loadTrainingRoute();
 refreshJob();
 window.addEventListener("focus", refreshJob);

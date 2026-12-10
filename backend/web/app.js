@@ -4,12 +4,14 @@ import { createMissionControls } from "./missions.js?v=alt-productivity";
 import { renderCaptureStatus } from "./capture-status.js?v=alt-desktop-review";
 import { phases, goodPhases, badPhases } from "./run-status.js?v=alt-run-records";
 import { createFlightCamera } from "./live-camera.js?v=alt-patrol-detections";
+import { pulseCaptureTab, pulseHomeAction, pulseRecentArrow } from "./home-feedback.js?v=harbor-finish";
 
 const byId = (id) => document.getElementById(id);
 const mission = byId("mission");
 const form = byId("mission-form");
 const inputs = ["north", "east", "altitude"].map(byId);
 const canvas = byId("track");
+const mapHomePulse = byId("map-home-pulse");
 const cameraDialog = byId("flight-camera-dialog");
 const mapPanels = {
   summary: document.querySelector(".flight-map .run-overview"),
@@ -27,6 +29,8 @@ const coordinateLimit = 3.402823466e38;
 const stopDialog = byId("stop-dialog");
 const px4Connection = byId("connection");
 const databaseConnection = byId("db-status");
+const operationNotice = byId("message");
+const connectionHighlights = new WeakMap();
 const flightCamera = createFlightCamera(mission);
 let stopRunId;
 const track = [];
@@ -52,12 +56,16 @@ let positionExpiry = null;
 let mapLayout;
 let mapLayoutDirty = true;
 let mapFrame = 0;
+let homeOriginPending = false;
 let pendingMapControls = false;
 let busy = false;
 let statusRevision = -1;
 let networkError = false;
 let actionError = "";
-let liveCaptureCount = 0;
+let noticeExit;
+let noticeIsConnection = false;
+let captureTotals = { photos: 0, videos: 0 };
+let previousHomeRunActive;
 
 function targetInput() {
   const [north, east, altitude] = inputs.map(input => input.valueAsNumber);
@@ -129,8 +137,18 @@ function badge(element, text, tone) {
 
 function setConnection(element, text, tone) {
   const label = element.querySelector(".connection-state");
+  const previousTone = element.dataset.tone;
+  if (label.textContent === text && previousTone === tone) return;
   if (label.textContent !== text) label.textContent = text;
-  if (element.dataset.tone !== tone) element.dataset.tone = tone;
+  if (previousTone !== tone) element.dataset.tone = tone;
+  if (!previousTone || !allowMotion.matches || document.hidden) return;
+
+  connectionHighlights.get(element)?.cancel();
+  const highlight = element.animate([
+    { backgroundColor: "color-mix(in srgb, var(--state-color) 25%, transparent)" },
+    { backgroundColor: "transparent" },
+  ], { duration: 520, easing: "ease-out" });
+  connectionHighlights.set(element, highlight);
 }
 
 function renderConnections(run) {
@@ -190,6 +208,12 @@ function updateMapPosition(point, active, sampledAt = null) {
 function requestMapDraw(updateControls = false) {
   pendingMapControls ||= updateControls;
   if (!mapFrame && !cameraDialog.open) mapFrame = window.requestAnimationFrame(paintMap);
+}
+
+export function revealHomeMapOrigin() {
+  if (!mapHomePulse || !allowMotion.matches) return;
+  homeOriginPending = true;
+  requestMapDraw();
 }
 
 function paintMap(now) {
@@ -275,8 +299,10 @@ function observePositions(id) {
 function renderRecent() {
   const recent = state?.history?.find(item => !item.active);
   const link = byId("home-recent");
+  const href = recent ? "#run/" + recent.id : null;
+  if (href && !link.hidden && link.getAttribute("href") !== href) pulseRecentArrow();
+  if (href && link.getAttribute("href") !== href) link.href = href;
   link.hidden = !recent;
-  if (recent) link.href = "#run/" + recent.id;
 }
 
 function renderLiveCapture(run, runChanged) {
@@ -285,17 +311,23 @@ function renderLiveCapture(run, runChanged) {
   panel.hidden = !run?.active;
   const diagnostics = run?.active ? run.telemetry?.capture : null;
   if (run?.active) renderCaptureStatus(panel, diagnostics, { enabled: state?.capture_enabled });
-  const count = Math.max(diagnostics?.photos ?? 0, diagnostics?.videos ?? 0);
+  const photos = diagnostics?.photos ?? 0;
+  const videos = diagnostics?.videos ?? 0;
+  const count = Math.max(photos, videos);
+  const saved = !runChanged && (photos > captureTotals.photos || videos > captureTotals.videos);
   link.hidden = !count;
   if (count) {
     link.href = "#captures?" + new URLSearchParams({ run_id: run.id });
-    if (!runChanged && count > liveCaptureCount && allowMotion.matches && document.body.dataset.view === "mission") {
+    if (saved && allowMotion.matches && document.body.dataset.view === "mission") {
       link.animate([{ backgroundColor: "#427e9bba" }, { backgroundColor: "transparent" }], {
         duration: 380, easing: "ease-out",
       });
     }
   }
-  liveCaptureCount = count;
+  if (saved) pulseCaptureTab();
+  captureTotals = runChanged ? { photos, videos } : {
+    photos: Math.max(photos, captureTotals.photos), videos: Math.max(videos, captureTotals.videos),
+  };
 }
 
 function renderStartup(run) {
@@ -354,6 +386,46 @@ function renderSteps(run) {
   });
 }
 
+function renderOperationNotice(message, { error, pastRun, connection }) {
+  const notice = operationNotice;
+  const animate = allowMotion.matches && !document.hidden && document.body.dataset.view === "home";
+  if (!message && noticeExit) return;
+  const entering = notice.hidden || Boolean(noticeExit);
+  noticeExit?.cancel();
+  noticeExit = undefined;
+  const finish = () => {
+    notice.hidden = true;
+    notice.textContent = "";
+    noticeIsConnection = false;
+  };
+  if (!message) {
+    if (!notice.hidden && noticeIsConnection && animate) {
+      notice.setAttribute("aria-hidden", "true");
+      const leaving = notice.animate([{ opacity: 1 }, { opacity: 0, translate: "0 4px" }], {
+        duration: 150, easing: "ease-out",
+      });
+      noticeExit = leaving;
+      leaving.finished.then(() => {
+        if (noticeExit !== leaving) return;
+        noticeExit = undefined;
+        finish();
+      }, () => {});
+    } else finish();
+    return;
+  }
+  notice.removeAttribute("aria-hidden");
+  setText(notice, message);
+  notice.classList.toggle("error", error);
+  notice.classList.toggle("past-run", pastRun);
+  notice.hidden = false;
+  noticeIsConnection = connection;
+  if (connection && entering && animate) {
+    notice.animate([{ opacity: 0, translate: "0 4px" }, { opacity: 1, translate: "0 0" }], {
+      duration: 180, easing: "ease-out",
+    });
+  }
+}
+
 function render({ received = false } = {}) {
   const run = state?.run;
   const active = Boolean(run?.active);
@@ -377,7 +449,6 @@ function render({ received = false } = {}) {
   observePositions(active ? runId : null);
   const positionData = livePosition ? (Date.now() - livePosition.time < positionTimeoutMs ? livePosition : null) : telemetry;
   const point = currentPosition(positionData);
-  const restored = positionStale && point;
   if (point && !livePosition) {
     if (received) lastPositionAt = Date.now();
     addTrackPoint(point);
@@ -385,12 +456,6 @@ function render({ received = false } = {}) {
 
   updateMapPosition(point, active);
   renderConnections(run);
-  if (restored && allowMotion.matches) {
-    px4Connection.animate([
-      { backgroundColor: "#3a776a87", boxShadow: "0 0 14px #91ebd54a" },
-      { backgroundColor: "transparent", boxShadow: "none" }
-    ], { duration: 650, easing: "ease-out" });
-  }
 
   const returning = active && phase === "returning";
   const pendingReturn = active && !returning && phase !== "landed"
@@ -424,9 +489,10 @@ function render({ received = false } = {}) {
   byId("flight-dock").hidden = !active;
   byId("mission-run").hidden = !active;
   byId("flight-progress").hidden = !active || Boolean(startup.current);
-  const homeAction = byId("home-primary");
   const homeLabel = active ? "현재 비행 보기" : "임무 관제";
-  if (homeAction.textContent !== homeLabel) homeAction.textContent = homeLabel;
+  setText(byId("home-primary-label"), homeLabel);
+  if (active && previousHomeRunActive === false) pulseHomeAction();
+  if (state) previousHomeRunActive = active;
   if (active) {
     setText(byId("run-id"), "#" + run.id);
     setText(byId("active-target"), "N " + meters(run.north) + " / E " + meters(run.east));
@@ -462,16 +528,18 @@ function render({ received = false } = {}) {
   landedResult.hidden = !landed;
   if (landed) landedResult.href = "#run/" + runId;
 
-  const message = actionError || (networkError ? "서버 연결이 끊겨 다시 연결하는 중입니다." : "")
+  const networkMessage = networkError ? "서버 연결이 끊겨 다시 연결하는 중입니다." : "";
+  const databaseMessage = state && !state.database ? "로컬 MySQL 연결을 확인해 주세요." : "";
+  const message = actionError || networkMessage
     || (!startup.failed && run?.message)
     || (state?.external_run ? "터미널에서 시작한 시뮬레이션이 이미 실행 중입니다." : "")
     || (state && !state.launcher ? "시뮬레이션 실행 도구를 찾지 못했습니다." : "")
-    || (state && !state.database ? "로컬 MySQL 연결을 확인해 주세요." : "");
-  const notice = byId("message");
-  if (notice.textContent !== message) notice.textContent = message;
-  notice.classList.toggle("error", Boolean(actionError || networkError || badPhases.has(phase)));
-  notice.classList.toggle("past-run", Boolean(!active && run?.message && message === run.message));
-  notice.hidden = !message;
+    || databaseMessage;
+  renderOperationNotice(message, {
+    error: Boolean(actionError || networkError || badPhases.has(phase)),
+    pastRun: Boolean(!active && run?.message && message === run.message),
+    connection: Boolean(message && (message === networkMessage || message === databaseMessage)),
+  });
   renderPosition(positionData, point, returning);
   const nav = telemetry?.nav;
   const modeLabel = nav === 5 && telemetry.rtl_requested ? "수동 요청 귀환 (RTL)" : modes[nav];
@@ -554,6 +622,20 @@ function draw({ updateControls = true } = {}) {
     liveRun: run?.active ? run.id : null,
   });
   mapControls.setProjection(plot);
+  if (homeOriginPending) {
+    homeOriginPending = false;
+    if (!plot || mission.hidden || !allowMotion.matches) return;
+    const [x, y] = plot.map([0, 0]);
+    if (x < 0 || x > canvas.clientWidth || y < 0 || y > canvas.clientHeight) return;
+    mapHomePulse.getAnimations().forEach(animation => animation.cancel());
+    mapHomePulse.style.left = x + "px";
+    mapHomePulse.style.top = y + "px";
+    mapHomePulse.animate([
+      { opacity: 0, scale: .54 },
+      { opacity: .72, scale: .78, offset: .33 },
+      { opacity: 0, scale: 1.25 },
+    ], { duration: 500, delay: 270, easing: "ease-out" });
+  }
 }
 
 function receiveStatus(payload) {
