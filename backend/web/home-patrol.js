@@ -1,6 +1,7 @@
 import { createWaterMotion } from "./home-water.js?v=harbor-finish";
 import { pulseHomeAction } from "./home-feedback.js?v=harbor-finish";
-import { createQuayActivity } from "./home-quay-activity.js?v=quay-axles-light";
+import { createQuayActivity } from "./home-quay-activity.js?v=harbor-scenes";
+import { createHarborScenes } from "./home-harbor-program.js";
 
 const backdrop = document.querySelector(".patrol-backdrop");
 const quayActivity = createQuayActivity(backdrop);
@@ -12,6 +13,7 @@ const seaPhotoReady = seaPhoto.decode().then(() => {
   backdrop.dataset.photoReady = "";
   return true;
 }, () => false);
+const harborScenes = createHarborScenes(photo, seaPhoto, quayActivity.roadQueue);
 const vessel = scene.querySelector(".patrol-vessel");
 const hull = vessel.querySelector(".patrol-hull");
 const bowWave = vessel.querySelector(".patrol-bow-wave");
@@ -23,8 +25,9 @@ const searchSpot = scene.querySelector(".patrol-search-spot");
 const reticle = scene.querySelector(".patrol-reticle");
 const trawler = photo.querySelector(".patrol-traffic-trawler");
 const coastalBoat = photo.querySelector(".patrol-traffic-coastal");
+const vesselStern = { boat: vessel, x: 0.679, y: 0.681 };
 const waterMotion = createWaterMotion(photo.querySelector(".patrol-water-motion"), [
-  { boat: vessel, x: 0.679, y: 0.681 },
+  vesselStern,
   { boat: trawler, x: 0.705, y: 0.675 },
   { boat: coastalBoat, x: 0.722, y: 0.685 },
 ]);
@@ -39,8 +42,22 @@ const gimbal = { x: 62.7, y: 41.9 };
 const target = { x: 63.3, y: 67.1 };
 const vesselStart = 13.5;
 const vesselTravel = 15;
+const travelExponent = 1.45;
 const vesselAtAircraftEntry = vesselStart - vesselTravel * travelAt(aircraftEntryDelay / trackingDuration);
 const aircraftCatchDistance = aircraftStart - vesselAtAircraftEntry - aircraftFollowOffset;
+// Photo coordinates in percent. A divergent crest leaves the stern and travels aft to the mark.
+const channelBuoy = { x: 77.1, y: 71.65 };
+const wakeSourceX = channelBuoy.x - 1.35;
+const travelAtRelease = (100 * vesselStern.x + vesselStart - wakeSourceX) / vesselTravel;
+const releaseProgress = 1 - (1 - travelAtRelease) ** (1 / travelExponent);
+const wakeSourceY = 100 * vesselStern.y + vesselHeave(releaseProgress, travelAtRelease);
+const wakeCrossingMs = 840;
+const passage = photo.querySelector(".patrol-channel-passage");
+passage.style.left = `${wakeSourceX}%`;
+passage.style.top = `${wakeSourceY}%`;
+passage.style.width = `${channelBuoy.x - wakeSourceX}%`;
+passage.style.height = `${channelBuoy.y - wakeSourceY}%`;
+passage.hidden = false;
 let visible;
 let assetsReady;
 let frame = 0;
@@ -53,7 +70,25 @@ function smooth(progress, start, end) {
 }
 
 function travelAt(progress) {
-  return 1 - (1 - progress) ** 1.45;
+  return 1 - (1 - progress) ** travelExponent;
+}
+
+function vesselHeave(progress, travel) {
+  return .75 * travel + .13 * Math.sin(progress * Math.PI * 6) * (1 - progress);
+}
+
+function paintBuoyPassage(elapsedMs) {
+  const sinceRelease = elapsedMs - releaseProgress * trackingDuration;
+  const front = Math.max(0, Math.min(1.7, sinceRelease / wakeCrossingMs));
+  const crest = smooth(front, 0, .25) * (1 - smooth(front, 1.03, 1.7));
+  const seconds = Math.max(0, (sinceRelease - wakeCrossingMs) / 1000);
+  const decay = Math.exp(-1.7 * seconds) * (1 - smooth(seconds, 2.05, 2.65));
+  const roll = Math.sin(7.3 * seconds) * decay;
+  const lift = Math.sin(8.4 * seconds) * decay;
+  passage.style.setProperty("--channel-front", front.toFixed(4));
+  passage.style.setProperty("--channel-crest", crest.toFixed(4));
+  passage.style.setProperty("--channel-roll", `${(22 * roll).toFixed(3)}deg`);
+  passage.style.setProperty("--channel-lift", `${(-19 * lift).toFixed(3)}%`);
 }
 
 function paint(progress, trafficProgress) {
@@ -64,7 +99,7 @@ function paint(progress, trafficProgress) {
   const attention = smooth(progress, .535, .645) * (1 - smooth(progress, .68, .84));
   const shipX = vesselStart - vesselTravel * travel;
   const swell = Math.sin(progress * Math.PI * 6) * (1 - progress);
-  const shipY = .75 * travel + .13 * swell;
+  const shipY = vesselHeave(progress, travel);
   const aircraftTime = progress * trackingDuration - aircraftEntryDelay;
   const catchUp = Math.max(0, Math.min(1, aircraftTime / aircraftCatchUpDuration));
   // Close the gap smoothly until the aircraft and vessel are moving at the same speed.
@@ -96,6 +131,7 @@ function paint(progress, trafficProgress) {
   photo.style.setProperty("--patrol-attention", attention);
   photo.toggleAttribute("data-wake-reflecting", trafficProgress >= .74);
   waterMotion.updateWakePace(trafficProgress, bowStrength, attention);
+  paintBuoyPassage(trafficProgress * trafficDuration);
 
   const cameraX = aircraftX + gimbal.x;
   const sweep = smooth(progress, .345, .565);
@@ -165,9 +201,15 @@ function advancePatrol(timestamp) {
   } else frame = requestAnimationFrame(advancePatrol);
 }
 
+function setHomeActivity() {
+  const active = Boolean(visible && !document.hidden && !reduceMotion.matches);
+  harborScenes.setActive(active);
+  quayActivity.setActive(active);
+}
+
 function syncSceneVisibility() {
   backdrop.toggleAttribute("data-scene-suspended", document.hidden);
-  quayActivity.setActive(Boolean(visible && !document.hidden && !reduceMotion.matches));
+  setHomeActivity();
   if (document.hidden) suspendPatrol();
   else if (!frame && scene.hasAttribute("data-playing")) frame = requestAnimationFrame(advancePatrol);
   syncWaterMotion();
@@ -197,6 +239,7 @@ async function play() {
   paint(0, 0);
   scene.hidden = false;
   scene.dataset.playing = "";
+  harborScenes.arrival();
   patrolElapsed = 0;
   if (!document.hidden) frame = requestAnimationFrame(advancePatrol);
 }
@@ -212,7 +255,7 @@ function restartPatrol() {
 export function setHomePatrolVisible(show) {
   if (visible === show) return;
   visible = show;
-  quayActivity.setActive(show && !document.hidden && !reduceMotion.matches);
+  setHomeActivity();
   backdrop.setAttribute("aria-hidden", String(!show));
   if (show) restartPatrol();
   else {
@@ -223,7 +266,7 @@ export function setHomePatrolVisible(show) {
 
 document.addEventListener("visibilitychange", syncSceneVisibility);
 reduceMotion.addEventListener("change", () => {
-  quayActivity.setActive(Boolean(visible && !document.hidden && !reduceMotion.matches));
+  setHomeActivity();
   syncWaterMotion();
   restartPatrol();
 });

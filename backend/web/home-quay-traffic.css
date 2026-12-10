@@ -4,6 +4,12 @@
   initial-value: 0;
 }
 
+@property --quay-shutter-open {
+  syntax: "<number>";
+  inherits: true;
+  initial-value: 0;
+}
+
 @property --quay-shift {
   syntax: "<length>";
   inherits: true;
@@ -71,6 +77,43 @@ body[data-view="home"] .patrol-backdrop::after {
 .patrol-quay-facade--terminal {
   clip-path: polygon(14.198% 31.90%, 18.482% 31.90%, 19.461% 33.971%,
     18.971% 35.584%, 17.870% 36.045%, 15.667% 36.045%, 14.198% 35.584%);
+}
+
+.patrol-warehouse-bay {
+  position: absolute;
+  left: 22.4596%;
+  top: 23.5305%;
+  width: 1.1872%;
+  height: 0.7548%;
+  transform: skewY(-2.6deg);
+  transform-origin: top left;
+  overflow: hidden;
+}
+
+.patrol-warehouse-front, .patrol-apron-store {
+  position: absolute;
+  inset: 0;
+  background: url("alt/patrol-city-port.webp") left bottom / 188% 118% no-repeat;
+  filter: saturate(1.18);
+}
+.patrol-warehouse-front {
+  /* Follow the shed front on both sides of its photographed loading aperture. */
+  clip-path: polygon(20.6849% 21.5254%, 23.9896% 21.5254%, 23.9896% 24.1527%, 23.6469% 24.2334%, 23.6469% 23.4498%, 22.4596% 23.5305%, 22.4596% 24.2680%, 20.9297% 24.2910%, 20.6849% 23.7725%);
+}
+.patrol-apron-store {
+  /* The route's other endpoint is behind the white waterfront store. */
+  clip-path: polygon(17.5026% 27.4484%, 18.2370% 27.2295%, 19.7057% 27.1719%, 21.1745% 26.9875%, 21.5417% 27.1488%, 21.6641% 29.2461%, 17.5026% 29.4766%);
+}
+
+.patrol-warehouse-shutter {
+  position: absolute;
+  inset: 0;
+  background:
+    linear-gradient(90deg, #27343c40, transparent 23% 79%, #2b364442),
+    linear-gradient(#576469, #69767a 37%, #5b696e 73%, #49565b);
+  background-size: 100% 100%, 100% 17%;
+  border-bottom: .6px solid #414e53;
+  transform: translateY(calc(-100% * var(--quay-shutter-open)));
 }
 
 .patrol-quay-facade--workshop {
@@ -263,12 +306,19 @@ body[data-view="home"] .patrol-backdrop::after {
   --quay-sprite-size: 10971.43% 5389.47%;
   --quay-sprite-position: 7.42444% 74.52736%;
   --quay-vehicle-outline: polygon(21% 5%, 79% 0, 93% 11%, 93% 74%, 79% 89%, 21% 95%, 7% 84%, 0 63%, 7% 32%, 14% 16%);
-  /* Both ends extend under the foreground of an actual dock building. */
-  --quay-path: shape(from 16.891% 33.971%,
-    curve to 16.768% 38.580% with 17.013% 35.469% / 17.013% 37.082%,
-    curve to 15.422% 41.461% with 16.523% 39.848% / 16.034% 40.770%,
-    curve to 13.953% 44.111% with 14.810% 42.152% / 13.953% 43.305%,
-    curve to 13.464% 46.877% with 13.953% 45.033% / 13.586% 46.070%);
+  /* Between the crane-side shed and the back of the white waterfront store. */
+  --quay-path: shape(from 23.1083% 22.7008%,
+    curve to 23.1083% 23.6572% with 23.1083% 23.0234% / 23.1206% 23.3691%,
+    curve to 22.7656% 24.2910% with 23.0961% 23.9453% / 23.0104% 24.1758%,
+    curve to 22.1047% 24.4984% with 22.5820% 24.3947% / 22.3740% 24.4869%,
+    curve to 20.5870% 24.5676% with 21.7130% 24.5215% / 21.0521% 24.5561%,
+    curve to 19.8526% 24.6713% with 20.2810% 24.5791% / 20.0484% 24.5906%,
+    curve to 19.5099% 24.9363% with 19.6935% 24.7404% / 19.5956% 24.8211%,
+    curve to 19.2406% 25.4434% with 19.4120% 25.0631% / 19.3508% 25.2820%,
+    curve to 18.8612% 26.0771% with 19.1305% 25.6277% / 18.9469% 25.8928%,
+    curve to 18.7510% 26.7109% with 18.7388% 26.2961% / 18.6898% 26.4805%,
+    curve to 19.0081% 27.4023% with 18.8000% 26.9414% / 18.9469% 27.1604%,
+    curve to 19.1427% 28.3588% with 19.0938% 27.6443% / 19.1427% 28.0592%);
 }
 
 .patrol-quay-worker--title {
@@ -328,10 +378,11 @@ body[data-view="home"] .patrol-backdrop::after {
   --quay-vest: #c79962;
   --quay-door-hidden: 4;
   --quay-door-length: 10;
+  /* The clear passage between the two container rows leads to the workshop pavement. */
   --quay-path: shape(from 14.932% 71.998%,
-    curve to 16.095% 72.574% with 15.422% 71.998% / 15.911% 72.229%,
-    curve to 15.740% 77.068% with 15.948% 74.188% / 15.814% 75.801%,
-    curve to 15.911% 79.373% with 15.789% 78.106% / 15.911% 78.912%);
+    curve to 14.198% 71.307% with 14.932% 71.434% / 14.810% 71.330%,
+    curve to 11.260% 71.076% with 13.586% 71.307% / 12.117% 71.087%,
+    curve to 8.751% 71.191% with 10.159% 70.984% / 9.302% 70.961%);
 }
 
 .patrol-quay-worker--berth {

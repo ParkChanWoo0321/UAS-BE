@@ -1,5 +1,5 @@
 import { loadTargetFromRun, revealHomeMapOrigin } from "./app.js?v=home-route-flow";
-import { setHomePatrolVisible } from "./home-patrol.js?v=quay-axles-light";
+import { setHomePatrolVisible } from "./home-patrol.js?v=harbor-scenes";
 import { pulseRecentArrow } from "./home-feedback.js?v=harbor-finish";
 
 const projectName = "Maritime Surveillance UAS";

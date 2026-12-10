@@ -10,15 +10,15 @@
   <link rel="preload" href="/static/alt/patrol-city-port.webp" as="image" type="image/webp">
   <link rel="stylesheet" href="/static/style.css?v=harbor-complete">
   <link rel="stylesheet" href="/static/home-patrol.css?v=wheel-contact">
-  <link rel="stylesheet" href="/static/home-harbor.css?v=wheel-contact">
-  <link rel="stylesheet" href="/static/home-quay-traffic.css?v=quay-axles-light">
+  <link rel="stylesheet" href="/static/home-harbor.css?v=harbor-scenes">
+  <link rel="stylesheet" href="/static/home-quay-traffic.css?v=harbor-interactions">
   <link rel="stylesheet" href="/static/home-weather.css?v=shore-traffic">
   <link rel="stylesheet" href="/static/home-flight-details.css?v=harbor-complete">
   <link rel="stylesheet" href="/static/training.css?v=alt-productivity">
   <link rel="stylesheet" href="/static/captures.css?v=capture-photo-transition">
   <link rel="stylesheet" href="/static/records.css?v=alt-productivity">
   <link rel="icon" href="/static/alt/emblem.png" type="image/png">
-  <script src="/static/console.js?v=quay-axles-light" type="module"></script>
+  <script src="/static/console.js?v=harbor-scenes" type="module"></script>
 </head>
 <body>
   <div class="patrol-backdrop" role="img" aria-label="기체가 항구 앞을 지나는 어선을 발견하고 따라가며 촬영하는 예시 장면">
@@ -41,6 +41,12 @@
       <div class="patrol-quay" aria-hidden="true">
         <span class="patrol-quay-foam"></span>
         <span class="patrol-harbor-buoy"><span class="patrol-buoy-marker"><span class="patrol-buoy-lantern"></span></span></span>
+        <span class="patrol-channel-passage" hidden>
+          <span class="patrol-channel-crest"></span>
+          <span class="patrol-harbor-buoy patrol-channel-buoy">
+            <span class="patrol-buoy-marker"><span class="patrol-channel-float"></span><span class="patrol-buoy-lantern"></span></span>
+          </span>
+        </span>
         <span class="patrol-crane-lengthening-shadow"></span>
         <span class="patrol-dock-worker"><span class="patrol-dock-worker-leg"></span></span>
         <span class="patrol-crane-foreground"></span>
@@ -65,6 +71,9 @@
         <span class="patrol-quay-vehicle-route patrol-quay-vehicle--title">
           <span class="patrol-quay-vehicle-shadow"></span>
           <span class="patrol-quay-vehicle"></span>
+          <span class="patrol-warehouse-bay"><span class="patrol-warehouse-shutter"></span></span>
+          <span class="patrol-warehouse-front"></span>
+          <span class="patrol-apron-store"></span>
         </span>
         <span class="patrol-quay-worker-route patrol-quay-worker--title patrol-quay-access">
           <span class="patrol-quay-worker-shadow"></span>
@@ -158,6 +167,7 @@
           <span class="patrol-tail-mark"></span>
         </div>
       </div>
+      <canvas class="patrol-harbor-scenes" aria-hidden="true"></canvas>
       <span class="patrol-dusk" aria-hidden="true"></span>
       <span class="patrol-dusk-lamps" aria-hidden="true"></span>
       <span class="patrol-port-night" aria-hidden="true"><span class="patrol-port-windows"></span></span>

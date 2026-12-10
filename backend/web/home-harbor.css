@@ -318,6 +318,66 @@
   content: "";
 }
 
+.patrol-channel-passage {
+  position: absolute;
+}
+
+.patrol-channel-crest {
+  position: absolute;
+  left: calc(var(--channel-front, 0) * 100%);
+  top: calc(var(--channel-front, 0) * 100%);
+  width: clamp(35px, 4.6cqw, 82px);
+  height: clamp(5px, .76cqw, 14px);
+  transform: translate(-50%, -100%) rotate(-13deg) scaleX(calc(.42 + .58 * var(--channel-front, 0)));
+  transform-origin: 50% 100%;
+  border-bottom: 1.6px solid #cddfdb;
+  border-radius: 0 0 55% 42%;
+  box-shadow: 0 1.3px 1px -.7px #254b5b;
+  mask-image: linear-gradient(90deg, transparent, #0008 13%, #000 37%, #0008 55%, #000c 66%, transparent 98%);
+  opacity: calc(.66 * var(--channel-crest, 0));
+}
+
+.patrol-channel-buoy {
+  left: 100%;
+  top: 100%;
+  width: clamp(16px, 1.48cqw, 24px);
+  translate: -50% -78%;
+}
+
+.patrol-channel-buoy .patrol-buoy-marker {
+  rotate: var(--channel-roll, 0deg);
+  translate: 0 var(--channel-lift, 0%);
+  background: none;
+  animation-delay: -2.1s, -2.1s;
+}
+
+.patrol-channel-buoy .patrol-buoy-marker::before {
+  background: linear-gradient(90deg, #b49a5c, #d3b466 35%, #ae894c 70%, #766843);
+}
+
+.patrol-channel-float {
+  position: absolute;
+  inset: 54% 3% 0;
+  border-radius: 48% 49% 41% 46% / 42% 46% 59% 57%;
+  background: linear-gradient(0deg, #415148 4%, transparent 35%),
+    linear-gradient(110deg, #a08b53, #cfa55b 28%, #b08c4a 63%, #827047);
+}
+
+.patrol-channel-float::before {
+  position: absolute;
+  inset: 0 4% 57%;
+  border-radius: 50%;
+  background: linear-gradient(100deg, #d1b778, #ae934f 78%);
+  content: "";
+}
+
+.patrol-channel-buoy::before {
+  background: radial-gradient(ellipse, #283d4890 16%, transparent 47%, #b0cfce5c 62%, transparent 77%);
+  mask-image: linear-gradient(12deg, #000d, #0008 34%, #000b 63%, transparent);
+}
+
+.patrol-channel-buoy::before, .patrol-channel-buoy::after { animation-delay: -2.1s; }
+
 .patrol-trawler-exhaust {
   position: absolute;
   top: 61.9%;
@@ -691,4 +751,16 @@ body[data-view="home"] .patrol-dock-truck {
   }
   .patrol-port-windows::before { animation: harbor-dusk-lamp 2.5s ease-out 49.1s both; }
   .patrol-port-windows::after { animation: harbor-dusk-lamp 2.1s ease-out 54.4s both; }
+}
+
+.patrol-harbor-scenes {
+  display: none;
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+}
+@media (prefers-reduced-motion: no-preference) {
+  body[data-view="home"] .patrol-harbor-scenes { display: block; }
 }
