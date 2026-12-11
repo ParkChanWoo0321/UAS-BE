@@ -1,4 +1,4 @@
-import { boundMapCenter, drawGeographicMap } from "./geographic-map.js?v=alt-live-motion";
+import { boundMapCenter, drawGeographicMap } from "./geographic-map.js?v=port-activity";
 const ui = '"Noto Sans KR", "Noto Sans CJK KR", "Malgun Gothic", sans-serif';
 const clamp = (value, low, high) => Math.max(low, Math.min(high, value));
 const tracks = new WeakMap();

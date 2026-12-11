@@ -1,4 +1,6 @@
-import { drawFlightPlot } from "./chart.js?v=alt-stable-map";
+import { pulseConnected, recordConnectionCheck } from "./home-episode-ui.js?v=recent-text";
+import { renderHomeRequestError, updateHomeAltitude } from "./home-overview.js?v=recent-card";
+import { drawFlightPlot } from "./chart.js?v=port-activity";
 import { createMapControls } from "./map-controls.js?v=alt-live-motion";
 import { createMissionControls } from "./missions.js?v=alt-productivity";
 import { renderCaptureStatus } from "./capture-status.js?v=alt-desktop-review";
@@ -140,7 +142,10 @@ function setConnection(element, text, tone) {
   const previousTone = element.dataset.tone;
   if (label.textContent === text && previousTone === tone) return;
   if (label.textContent !== text) label.textContent = text;
-  if (previousTone !== tone) element.dataset.tone = tone;
+  if (previousTone !== tone) {
+    element.dataset.tone = tone;
+    if (tone === "good") pulseConnected(element);
+  }
   if (!previousTone || !allowMotion.matches || document.hidden) return;
 
   connectionHighlights.get(element)?.cancel();
@@ -261,6 +266,8 @@ function renderPosition(telemetry, point, returning) {
   const seconds = lastPositionAt === null ? null : Math.max(0, Math.floor((Date.now() - lastPositionAt) / 1000));
   setText(byId("position-note"), positionStale && seconds !== null ? "마지막 수신 " + seconds + "초 전" : "출발점 기준 · m");
   setText(byId("height"), meters(telemetry?.altitude));
+  updateHomeAltitude(state?.run?.id, state?.run?.active && state.run.connected && point && !positionStale &&
+    !networkError && state.run.phase !== "signal_lost" ? telemetry?.altitude : null);
   setText(byId("distance-title"), returning ? "출발점까지" : "목표점까지");
   setText(byId("distance"), meters(returning ? telemetry?.home_distance : telemetry?.target_distance));
 }
@@ -456,6 +463,11 @@ function render({ received = false } = {}) {
 
   updateMapPosition(point, active);
   renderConnections(run);
+  if (received) {
+    const now = new Date();
+    recordConnectionCheck(px4Connection, now);
+    recordConnectionCheck(databaseConnection, now);
+  }
 
   const returning = active && phase === "returning";
   const pendingReturn = active && !returning && phase !== "landed"
@@ -528,7 +540,9 @@ function render({ received = false } = {}) {
   landedResult.hidden = !landed;
   if (landed) landedResult.href = "#run/" + runId;
 
+  renderHomeRequestError(networkError);
   const networkMessage = networkError ? "서버 연결이 끊겨 다시 연결하는 중입니다." : "";
+  operationNotice.toggleAttribute("data-home-request-duplicate", Boolean(!actionError && networkMessage));
   const databaseMessage = state && !state.database ? "로컬 MySQL 연결을 확인해 주세요." : "";
   const message = actionError || networkMessage
     || (!startup.failed && run?.message)
@@ -746,6 +760,15 @@ const plotSize = new ResizeObserver(() => {
 plotSize.observe(canvas);
 for (const panel of Object.values(mapPanels)) plotSize.observe(panel);
 
+byId("home-retry-status").addEventListener("click", async event => {
+  const button = event.currentTarget;
+  button.disabled = true;
+  try {
+    await loadStatus();
+  } finally {
+    button.disabled = false;
+  }
+});
 loadStatus();
 const statusStream = new EventSource("/api/status/events");
 statusStream.onmessage = (event) => receiveStatus(JSON.parse(event.data));

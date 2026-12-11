@@ -1,3 +1,5 @@
+import { useTrainingJobSource, renderHomeTraining, readTrainingOverview } from "./home-overview.js?v=recent-card";
+
 const byId = (id) => document.getElementById(id);
 const api = "/api/training";
 const control = { "X-Maritime-Control": "1" };
@@ -742,6 +744,7 @@ function showJobStatus(message, tone = "") {
 }
 
 function renderJob() {
+  renderHomeTraining(job);
   const message = byId("job-results");
   const progress = byId("job-progress");
   const done = job?.status === "completed";
@@ -790,7 +793,7 @@ async function refreshJob() {
   window.clearTimeout(pollTimer);
   const version = ++jobVersion;
   try {
-    const state = await request("/jobs/latest");
+    const state = await readTrainingOverview();
     if (version !== jobVersion) return;
     ready = state.media_ready && state.weights_ready;
     job = state.job;
@@ -999,5 +1002,6 @@ function loadTrainingRoute() {
 
 window.addEventListener("hashchange", loadTrainingRoute);
 loadTrainingRoute();
+useTrainingJobSource(refreshJob);
 refreshJob();
 window.addEventListener("focus", refreshJob);

@@ -140,6 +140,8 @@ function drawLayer(ctx, layer, [first, end]) {
 
 function showImageryStatus(element, available, waiting) {
   if (!element) return;
+  const loading = String(!available && waiting);
+  if (element.dataset.imageryLoading !== loading) element.dataset.imageryLoading = loading;
   const message = available ? "" : waiting ? "항공 사진을 불러오는 중" : "항공 사진을 불러오지 못했습니다 · 좌표 격자 표시 중";
   if (element.textContent !== message) element.textContent = message;
 }

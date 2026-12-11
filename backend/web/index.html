@@ -8,17 +8,18 @@
   <title>Maritime Surveillance UAS</title>
   <link rel="preload" href="/static/alt/patrol-wooded-island.webp?v=coast-wider" as="image" type="image/webp">
   <link rel="preload" href="/static/alt/patrol-city-port.webp" as="image" type="image/webp">
-  <link rel="stylesheet" href="/static/style.css?v=harbor-complete">
+  <link rel="stylesheet" href="/static/style.css?v=port-activity">
   <link rel="stylesheet" href="/static/home-patrol.css?v=wheel-contact">
-  <link rel="stylesheet" href="/static/home-harbor.css?v=harbor-scenes">
+  <link rel="stylesheet" href="/static/home-harbor.css?v=harbor-seasons">
   <link rel="stylesheet" href="/static/home-quay-traffic.css?v=harbor-interactions">
   <link rel="stylesheet" href="/static/home-weather.css?v=shore-traffic">
   <link rel="stylesheet" href="/static/home-flight-details.css?v=harbor-complete">
+  <link rel="stylesheet" href="/static/home-episodes.css?v=recent-text">
   <link rel="stylesheet" href="/static/training.css?v=alt-productivity">
   <link rel="stylesheet" href="/static/captures.css?v=capture-photo-transition">
   <link rel="stylesheet" href="/static/records.css?v=alt-productivity">
   <link rel="icon" href="/static/alt/emblem.png" type="image/png">
-  <script src="/static/console.js?v=harbor-scenes" type="module"></script>
+  <script src="/static/console.js?v=recent-text" type="module"></script>
 </head>
 <body>
   <div class="patrol-backdrop" role="img" aria-label="기체가 항구 앞을 지나는 어선을 발견하고 따라가며 촬영하는 예시 장면">
@@ -124,6 +125,7 @@
         <span class="patrol-quay-facade patrol-quay-facade--corner"></span>
         <span class="patrol-quay-facade patrol-quay-facade--utility"></span>
       </div>
+      <canvas class="patrol-harbor-scenes patrol-harbor-scenes--rear" aria-hidden="true"></canvas>
       <span class="patrol-wake-sun-trail" aria-hidden="true"></span>
       <div class="patrol-traffic patrol-traffic-trawler" aria-hidden="true">
         <span class="patrol-traffic-wake"><span class="patrol-foam-flow"></span></span>
@@ -188,16 +190,30 @@
     <nav class="workspace-tabs" aria-label="주 메뉴">
       <a href="#mission" id="mission-tab">임무 관제</a>
       <a href="#captures" id="captures-tab">촬영 기록<span class="home-capture-indicator" aria-hidden="true"></span></a>
-      <a href="#training" id="training-tab">모델 학습</a>
+      <a href="#training" id="training-tab">모델 학습<progress id="home-training-progress" class="home-training-progress" aria-label="모델 학습 진행률" hidden></progress></a>
     </nav>
     <div class="connections" role="group" aria-label="시스템 연결 상태">
-      <div id="connection" class="connection-card" role="status">
-        <span class="connection-name">PX4</span>
-        <span class="connection-state">확인 중</span>
+      <div class="connection-slot">
+        <button id="connection" type="button" class="connection-card" aria-expanded="false" aria-controls="px4-check">
+          <span class="connection-dot" aria-hidden="true"></span>
+          <span class="connection-name">PX4</span>
+          <span class="connection-state" aria-live="polite">확인 중</span>
+        </button>
+        <div id="px4-check" class="connection-check-panel" hidden>
+          <span class="connection-last-state">확인 중</span>
+          <small>마지막 확인 <time>—</time></small>
+        </div>
       </div>
-      <div id="db-status" class="connection-card" role="status">
-        <span class="connection-name">MySQL</span>
-        <span class="connection-state">확인 중</span>
+      <div class="connection-slot">
+        <button id="db-status" type="button" class="connection-card" aria-expanded="false" aria-controls="mysql-check">
+          <span class="connection-dot" aria-hidden="true"></span>
+          <span class="connection-name">MySQL</span>
+          <span class="connection-state" aria-live="polite">확인 중</span>
+        </button>
+        <div id="mysql-check" class="connection-check-panel" hidden>
+          <span class="connection-last-state">확인 중</span>
+          <small>마지막 확인 <time>—</time></small>
+        </div>
       </div>
     </div>
   </header>
@@ -216,8 +232,16 @@
         <a id="home-primary" class="button primary" href="#mission">
           <span id="home-primary-label">임무 관제</span><span class="home-action-arrow" aria-hidden="true"></span>
         </a>
+        <output id="home-altitude" class="home-altitude" aria-live="off" hidden>
+          현재 고도 <span id="home-altitude-value">—</span>
+        </output>
+        <div id="home-request-notice" class="home-request-notice" hidden>
+          <span role="status">서버에 연결할 수 없습니다.</span>
+          <button type="button" id="home-retry-status">다시 연결</button>
+        </div>
         <a id="home-recent" class="home-recent" href="#history" hidden>
-          <span>최근 임무 결과</span><span class="home-action-arrow" aria-hidden="true"></span>
+          <span>최근 임무 결과</span>
+          <span class="home-action-arrow" aria-hidden="true"></span>
         </a>
       </div>
     </section>
@@ -428,7 +452,10 @@
 
     <section id="run-detail" class="history-workspace" aria-labelledby="run-detail-title" hidden>
       <header class="page-heading section-heading history-heading">
-        <h1 id="run-detail-title" tabindex="-1">임무 결과</h1>
+        <div class="run-entry-heading">
+          <h1 id="run-detail-title" tabindex="-1">임무 결과</h1>
+          <img id="run-entry-photo" class="run-entry-photo" alt="" hidden>
+        </div>
         <div class="actions run-detail-actions">
           <button id="run-reuse" class="primary" type="button" aria-describedby="run-detail-status" hidden>이 설정 불러오기</button>
           <a id="run-back-history" class="button" href="#history">실행 이력으로 돌아가기</a>

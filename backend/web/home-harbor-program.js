@@ -3,18 +3,45 @@ import { yardScenes } from './home-harbor-yard.js';
 import { detailScenes } from './home-harbor-details.js';
 import { roadScenes } from './home-harbor-road.js';
 
-const cues = [...detailScenes, ...roadScenes];
+import { coastScenes, coastalDetails } from './home-harbor-coastal.js?v=harbor-crossing';
+import { portScenes, portDetails } from './home-harbor-port.js';
+import { weatherScenes } from './home-harbor-weather-scenes.js';
+import { vesselEpisodes } from './home-harbor-vessels.js';
+import { workdayEpisodes } from './home-harbor-workday.js?v=quay-lift';
+import { observationEpisodes } from './home-harbor-observations.js';
+import { waterfrontScenes } from './home-harbor-waterfront.js';
+import { quayOperations } from './home-harbor-operations.js';
+import { atmosphereScenes } from './home-harbor-atmosphere.js';
+import { marineScenes } from './home-harbor-marine.js?v=offshore';
+import { workshopScenes } from './home-harbor-workshops.js';
+import { streetsideScenes } from './home-harbor-streets.js';
+import { shorelifeScenes } from './home-harbor-shorelife.js';
+import { perspectiveScenes } from './home-harbor-perspective.js';
+
+function alternate(...groups) {
+  const size = Math.max(...groups.map(scenes => scenes.length));
+  return Array.from({ length: size }, (_, index) =>
+    groups.map(scenes => scenes[index]).filter(Boolean)).flat();
+}
+
+const observations = observationEpisodes.filter(scene => !scene.trigger && (!scene.condition || scene.ready));
+const weather = observationEpisodes.filter(scene => scene.condition && !scene.ready);
+const newScenes = [...marineScenes, ...streetsideScenes, ...shorelifeScenes, ...perspectiveScenes];
+const playable = scenes => scenes.filter(scene => !scene.condition && !scene.trigger);
+const cues = alternate(playable(shorelifeScenes), playable(perspectiveScenes), atmosphereScenes.filter(scene => !scene.condition), observations, [...coastalDetails, ...portDetails], [...detailScenes, ...roadScenes]);
 const lanes = [
-  { scenes: yardScenes, first: 1.1, gap: 1.8 },
-  { scenes: seaScenes.filter(s => s.trigger !== 'arrival'), first: 4.8, gap: 2.1 },
+  { scenes: alternate(workshopScenes, quayOperations, playable(streetsideScenes), workdayEpisodes, portScenes, yardScenes), first: 1.1, gap: 1.8 },
+  { scenes: alternate(playable(marineScenes), waterfrontScenes, vesselEpisodes, coastScenes, playable(seaScenes)), first: 4.8, gap: 2.1 },
   { scenes: cues.filter(s => !s.ready), first: 2.6, gap: 1.4 },
   { scenes: cues.filter(s => s.ready), first: .55, gap: .65 },
+  { scenes: alternate(newScenes.filter(scene => scene.condition), atmosphereScenes.filter(scene => scene.condition), weather, weatherScenes), first: 8, gap: 2.2 },
 ];
-const arrivals = seaScenes.filter(s => s.trigger === 'arrival');
+const arrivals = [...seaScenes, ...observationEpisodes, ...perspectiveScenes].filter(s => s.trigger === 'arrival');
 const weatherAllows = {
   rain: env => env.rain > .23,
   afterRain: env => env.afterRain,
   dusk: env => env.dusk > .29,
+  daylight: env => env.dusk < .20 && env.rain < .18,
 };
 
 // Each lane visits the least recently played eligible scene. A missed weather
@@ -36,14 +63,14 @@ export function createHarborProgram() {
       for (const track of tracks) track.next = time + track.first;
     },
     arrival(time) {
-      arrivalEvents = arrivals.map(scene => ({ scene, at: time + (scene.id === 'sun-path' ? .12 : 1.35) }));
+      arrivalEvents = arrivals.map(scene => ({ scene, at: time + (scene.delay ?? (scene.id === 'sun-path' ? .12 : 1.35)) }));
     },
     suspend(env) {
       for (const { scene } of playing) scene.exit?.(env);
       playing.clear();
       arrivalEvents = [];
     },
-    frame(ctx, env) {
+    frame(ctx, env, getRearContext = () => ctx) {
       const time = env.time;
       for (const event of arrivalEvents) if (time >= event.at) begin(event.scene, time, env);
       arrivalEvents = arrivalEvents.filter(event => time < event.at);
@@ -73,12 +100,15 @@ export function createHarborProgram() {
           playing.delete(event);
           continue;
         }
-        ctx.save();
-        // Fade through the photographic background when an incidental scene
-        // comes into view. The programmed actions play at their authored pace.
-        ctx.globalAlpha *= Math.min(1, elapsed / .5, (scene.duration - elapsed) / .6);
-        scene.draw(ctx, elapsed / scene.duration, env);
-        ctx.restore();
+        const surface = scene.behind ? getRearContext() : ctx;
+        surface.save();
+        // The outer fade only catches the edges of each authored scene.
+        surface.globalAlpha *= Math.min(1, elapsed / .5, (scene.duration - elapsed) / .6);
+        try {
+          scene.draw(surface, elapsed / scene.duration, env);
+        } finally {
+          surface.restore();
+        }
       }
     },
   };
@@ -87,12 +117,20 @@ export function createHarborProgram() {
 // All renderers share one cropped surface. Geometry is expressed in pixels of
 // patrol-city-port.webp, whose CSS background is anchored at left bottom.
 export function createHarborScenes(element, photo, roadQueue) {
-  const canvas = element.querySelector('.patrol-harbor-scenes');
+  const canvas = element.querySelector('.patrol-harbor-scenes:not(.patrol-harbor-scenes--rear)');
   const ctx = canvas.getContext('2d');
   if (!ctx) return { setActive() {}, arrival() {} };
+  const rearCanvas = element.querySelector('.patrol-harbor-scenes--rear');
+  const rearCtx = rearCanvas?.getContext('2d');
+  let rearPainted = false;
   const find = selector => element.querySelector(selector);
+  const airframeNode = find('.patrol-airframe');
+  const cameraNode = find('.patrol-gimbal-head');
+  const hullNode = find('.patrol-hull');
   const anchors = {
-    boat: [find('.patrol-hull'), .633, .665],
+    gimbal: [cameraNode, .5, .5],
+    propeller: [find('.patrol-cruise-propeller'), .5, .5],
+    boat: [hullNode, .633, .665],
     coastal: [find('.patrol-traffic-coastal .patrol-traffic-hull'), .40, .57],
     trawler: [find('.patrol-traffic-trawler .patrol-traffic-hull'), .647, .654],
     truck: [find('.patrol-quay-vehicle--lower .patrol-quay-vehicle'), .5, .56],
@@ -118,7 +156,8 @@ export function createHarborScenes(element, photo, roadQueue) {
     const rain = Number(getComputedStyle(rainLayer).opacity);
     if (wet && rain < .18) { lastRain = time; wet = false; }
     if (rain > .38) wet = true;
-    const env = { time, photo, photoElement: element, point, roadQueue, rain, afterRain: time - lastRain < 22 && rain < .22,
+    const env = { time, photo, photoElement: element, airframeNode, cameraNode, hullNode, point, roadQueue, rain, afterRain: time - lastRain < 22 && rain < .22,
+      visibleRight: (window.innerWidth - box.left) * sx,
       wind: .5 + .5 * Math.sin((time + 1.2) * Math.PI / 4), dusk: Number(getComputedStyle(duskLayer).opacity) };
     const lazy = (key, sample) => {
       let sampled = false, value;
@@ -140,6 +179,16 @@ export function createHarborScenes(element, photo, roadQueue) {
     return env;
   }
 
+  function clear(surface) {
+    surface.setTransform(1, 0, 0, 1, 0, 0);
+    surface.clearRect(0, 0, surface.canvas.width, surface.canvas.height);
+  }
+
+  function project(surface) {
+    const { width, height } = surface.canvas;
+    surface.setTransform(width * 1.88 / 1536, 0, 0, height * 1.18 / 1024, 0, -height * .18);
+  }
+
   function paint(now) {
     if (!running) return;
     frame = requestAnimationFrame(paint);
@@ -153,10 +202,23 @@ export function createHarborScenes(element, photo, roadQueue) {
       canvas.width = Math.max(1, Math.round(width * ratio)); canvas.height = Math.max(1, Math.round(height * ratio));
     }
     if (!width || !height) return;
-    ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.clearRect(0, 0, canvas.width, canvas.height);
-    ctx.setTransform(canvas.width * 1.88 / 1536, 0, 0, canvas.height * 1.18 / 1024, 0, -canvas.height * .18);
+    clear(ctx);
+    project(ctx);
+    if (rearPainted) clear(rearCtx);
+    rearPainted = false;
     currentEnv = environment();
-    program.frame(ctx, currentEnv);
+    program.frame(ctx, currentEnv, () => {
+      if (!rearCtx) return ctx;
+      if (!rearPainted) {
+        if (rearCanvas.width !== canvas.width || rearCanvas.height !== canvas.height) {
+          rearCanvas.width = canvas.width;
+          rearCanvas.height = canvas.height;
+        }
+        project(rearCtx);
+        rearPainted = true;
+      }
+      return rearCtx;
+    });
   }
 
   return { arrival() { program.arrival(time); }, setActive(value) {
@@ -169,7 +231,10 @@ export function createHarborScenes(element, photo, roadQueue) {
       cancelAnimationFrame(frame);
       if (currentEnv) program.suspend(currentEnv);
       currentEnv = undefined; last = null;
-      ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.clearRect(0, 0, canvas.width, canvas.height);
+      wet = false; lastRain = -Infinity;
+      clear(ctx);
+      if (rearPainted) clear(rearCtx);
+      rearPainted = false;
     }
   } };
 }

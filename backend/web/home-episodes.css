@@ -1,0 +1,133 @@
+.patrol-airframe {
+  filter: brightness(var(--episode-airframe-dim, 1));
+}
+.patrol-gimbal-head {
+  top: calc(41.78% + var(--episode-mount-y, 0px));
+}
+.run-entry-photo {
+  display: block;
+  object-fit: cover;
+  width: clamp(86px, 9vw, 142px);
+  height: clamp(48px, 5.8vw, 82px);
+  border-radius: 8px;
+}
+.run-entry-photo[hidden] { display: none; }
+.run-entry-heading {
+  display: flex;
+  gap: 14px;
+  align-items: center;
+}
+#home-primary:focus-visible {
+  outline: 2px solid #d8efff;
+  outline-offset: 4px;
+}
+@media (prefers-reduced-motion: no-preference) {
+  body[data-view="home"] #home-primary:focus-visible {
+    animation: home-keyboard-outline 300ms ease-out both;
+  }
+}
+@keyframes home-keyboard-outline {
+  from { outline-color: #d8efff55; outline-offset: 1px; }
+  to { outline-color: #d8efff; outline-offset: 4px; }
+}
+
+.home-cta-echo, .home-cta-progress {
+  position: fixed;
+  z-index: 2;
+  border-radius: 10px;
+  pointer-events: none;
+}
+.home-cta-echo {
+  background: radial-gradient(circle at var(--press-x) var(--press-y), #caf1ff83, #a3d8f927 56%, transparent 91%);
+}
+.home-cta-progress {
+  background: linear-gradient(90deg, transparent 10%, #c1e6ffd0, transparent 90%) left bottom / 28% 2px no-repeat;
+  animation: home-cta-pending 900ms ease-in-out infinite;
+}
+
+.connection-slot { position: relative; min-width: 0; }
+.connection-slot + .connection-slot { border-inline-start: 1px solid var(--header-edge); }
+.connection-card[aria-controls] {
+  width: 100%;
+  min-height: 0;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  text-align: start;
+  justify-content: stretch;
+  row-gap: 0;
+}
+.connection-card[aria-expanded="true"] { background: var(--header-hover); }
+.connection-check-panel {
+  position: absolute;
+  z-index: 4;
+  inset: calc(100% + 6px) 0 auto auto;
+  min-width: max(100%, 150px);
+  padding: 9px 11px;
+  border: 1px solid var(--header-edge);
+  border-radius: 9px;
+  background: #142f45f7;
+  color: var(--header-ink);
+  box-shadow: 0 8px 20px #05132173;
+  transform-origin: top;
+}
+.connection-slot:first-child .connection-check-panel { inset-inline: 0 auto; }
+.connection-check-panel[hidden] { display: none; }
+.connection-check-panel span { display: block; font-size: 13px; }
+.connection-check-panel small { display: block; margin-top: 3px; color: #bfd1dd; white-space: nowrap; }
+
+@media (prefers-reduced-motion: no-preference) {
+  .workspace-tabs::after { transition: left 260ms var(--motion-ease), scale 210ms var(--motion-ease), opacity 200ms; }
+}
+@keyframes home-cta-pending {
+  0% { background-position: 0 100%; opacity: .36; }
+  54% { opacity: .92; }
+  100% { background-position: 100% 100%; opacity: .34; }
+}
+
+.home-altitude[hidden], .home-request-notice[hidden], .home-training-progress[hidden],
+body:not([data-view="home"]) .home-training-progress { display: none; }
+.home-altitude {
+  display: inline-flex;
+  gap: .55em;
+  align-items: center;
+  min-height: 36px;
+  margin-inline-start: .55em;
+  color: #d9e9f0;
+  font-size: 13px;
+}
+#home-altitude-value { color: #f0f7fb; font-variant-numeric: tabular-nums; }
+
+body[data-view="home"] .operation-notice[data-home-request-duplicate] { display: none; }
+.home-request-notice {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  overflow: clip;
+  box-sizing: border-box;
+  width: fit-content;
+  margin-inline-start: 4px;
+  color: #f0d9d4;
+  font-size: 13px;
+}
+.home-request-notice span, .home-request-notice button { margin-block: 8px; }
+.home-request-notice button { min-height: 32px; padding: 4px 10px; font-size: inherit; }
+
+@property --job-fraction {
+  syntax: "<number>";
+  inherits: false;
+  initial-value: 0;
+}
+.home-training-progress {
+  position: absolute;
+  inset: auto 13% 3px;
+  width: 74%;
+  height: 2px;
+  appearance: none;
+  border: 0;
+  pointer-events: none;
+  background: linear-gradient(90deg,#95c7dd calc(100% * var(--job-fraction)),#b7d6e032 0);
+  border-radius: 2px;
+}
+.home-training-progress::-webkit-progress-bar, .home-training-progress::-webkit-progress-value { background: transparent; }
+.home-training-progress::-moz-progress-bar { background: transparent; }

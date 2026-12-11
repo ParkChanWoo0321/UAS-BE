@@ -1,4 +1,4 @@
-import { drawFlightPlot } from "./chart.js?v=alt-live-motion";
+import { drawFlightPlot } from "./chart.js?v=port-activity";
 import { openCaptureVideo } from "./capture-player.js?v=alt-video-name";
 import { renderCaptureStatus } from "./capture-status.js?v=alt-desktop-review";
 import { phases, goodPhases, badPhases } from "./run-status.js?v=alt-run-records";
@@ -12,6 +12,7 @@ const list = byId("run-capture-list");
 const status = byId("run-detail-status");
 const captureStatus = byId("run-capture-status");
 const preview = byId("run-capture-preview");
+const entryPhoto = byId("run-entry-photo");
 const watch = byId("run-watch");
 const reuse = byId("run-reuse");
 const motion = window.matchMedia("(prefers-reduced-motion: no-preference)");
@@ -141,6 +142,8 @@ function showCapture(item, highlight) {
   if (item) {
     const url = "/api/captures/" + item.run_id + "/" + item.id;
     byId("run-capture-photo").src = url + "/photo";
+    entryPhoto.src = url + "/photo";
+    entryPhoto.hidden = false;
     byId("run-photo-original").href = url + "/photo";
     const videoTitle = byId("run-capture-video-name");
     videoTitle.hidden = !item.video_name;
@@ -151,6 +154,7 @@ function showCapture(item, highlight) {
       ? coordinates(position.north, position.east) + " · 고도 " + number.format(position.altitude) + " m" : "";
     watch.hidden = !item.has_video;
   }
+  if (!item) entryPhoto.hidden = true;
   const mapSelection = byId("run-track-capture");
   mapSelection.hidden = !point(item?.position);
   mapSelection.textContent = mapSelection.hidden ? "" : "선택한 촬영 위치 · " + coordinates(item.position.north, item.position.east);
@@ -260,6 +264,8 @@ export async function openRun(id, capture, { sameRun = false, reuseTarget } = {}
   loadedCapturePage = null;
   captureItems = [];
   content.hidden = true;
+  entryPhoto.hidden = true;
+  entryPhoto.removeAttribute("src");
   reuse.hidden = true;
   status.classList.remove("error");
   status.textContent = "임무 결과를 불러오는 중입니다.";
@@ -290,7 +296,7 @@ export async function openRun(id, capture, { sameRun = false, reuseTarget } = {}
     content.hidden = false;
     reuse.hidden = !loadTarget;
     draw();
-    selectCapture(requested);
+    await selectCapture(requested);
   } catch (error) {
     if (version !== requestNumber || section.hidden) return;
     status.textContent = error.message;

@@ -1,7 +1,7 @@
 import { createWaterMotion } from "./home-water.js?v=harbor-finish";
 import { pulseHomeAction } from "./home-feedback.js?v=harbor-finish";
 import { createQuayActivity } from "./home-quay-activity.js?v=harbor-scenes";
-import { createHarborScenes } from "./home-harbor-program.js";
+import { createHarborScenes } from "./home-harbor-program.js?v=quay-observations-2";
 
 const backdrop = document.querySelector(".patrol-backdrop");
 const quayActivity = createQuayActivity(backdrop);

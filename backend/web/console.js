@@ -1,5 +1,7 @@
-import { loadTargetFromRun, revealHomeMapOrigin } from "./app.js?v=home-route-flow";
-import { setHomePatrolVisible } from "./home-patrol.js?v=harbor-scenes";
+import { clearHomeCta, installConnectionDetails, markHomeCta, observeHomeCtaLoading } from "./home-episode-ui.js?v=recent-text";
+import { loadTargetFromRun, revealHomeMapOrigin } from "./app.js?v=recent-text";
+import { setHomeOverviewVisible } from "./home-overview.js?v=recent-card";
+import { setHomePatrolVisible } from "./home-patrol.js?v=quay-observations-2";
 import { pulseRecentArrow } from "./home-feedback.js?v=harbor-finish";
 
 const projectName = "Maritime Surveillance UAS";
@@ -97,6 +99,7 @@ function navigate() {
   const restoreRecent = route === "home" && routeChanged && previousRoute === recentDestination
     && !homeRecent.hidden && homeRecent.hash === "#" + recentDestination;
   if (routeChanged) {
+    if (!(fromHome && route === "mission")) clearHomeCta();
     clearRouteProgress();
     document.body.toggleAttribute("data-mission-from-home", fromHome && route === "mission");
     document.body.toggleAttribute("data-route-from-home", fromHome && ["mission", "captures", "training"].includes(route));
@@ -118,10 +121,14 @@ function navigate() {
     } else link.removeAttribute("aria-current");
   }
   document.body.dataset.view = view;
+  setHomeOverviewVisible(view === "home");
   document.title = route === "home" ? projectName : `${title} · ${projectName}`;
   setHomePatrolVisible(view === "home");
   if (view !== "home") resetParallax();
-  if (fromHome && route === "mission") revealHomeMapOrigin();
+  if (fromHome && route === "mission") {
+    revealHomeMapOrigin();
+    observeHomeCtaLoading(byId("map-imagery-status"));
+  }
 
   if (view === "training") {
     const editor = byId("editor");
@@ -131,7 +138,7 @@ function navigate() {
     }
     editor.hidden = route !== "training-label";
     byId("training-dashboard").hidden = route === "training-label";
-    loadTraining ??= import("./training.js?v=home-route-flow").then(module => {
+    loadTraining ??= import("./training.js?v=recent-card").then(module => {
       training = module;
       return module;
     }).catch(() => {
@@ -160,7 +167,7 @@ function navigate() {
       const back = new URLSearchParams(params.get("back") ?? "");
       byId("run-back-history").href = back.size ? "#history?" + back : "#history";
     }
-    loadRunDetail ??= import("./run-detail.js?v=alt-live-motion").catch(() => {
+    loadRunDetail ??= import("./run-detail.js?v=port-activity").catch(() => {
       loadRunDetail = undefined;
       byId("run-detail-status").textContent = "임무 결과 화면을 불러오지 못했습니다.";
     });
@@ -202,6 +209,8 @@ homeRecent.addEventListener("click", event => {
     recentDestination = homeRecent.hash.slice(1);
   }
 });
+byId("home-primary").addEventListener("click", markHomeCta);
+installConnectionDetails();
 byId("home-primary").addEventListener("keydown", event => {
   if (event.key !== "Enter" || !allowMotion.matches) return;
   event.currentTarget.querySelector(".home-action-arrow").animate([
@@ -218,7 +227,10 @@ byId("home").addEventListener("pointermove", event => {
 byId("home").addEventListener("pointerleave", resetParallax);
 allowMotion.addEventListener("change", () => {
   resetParallax();
-  if (!allowMotion.matches) resizeAnimation?.cancel();
+  if (!allowMotion.matches) {
+    resizeAnimation?.cancel();
+    clearHomeCta();
+  }
 });
 finePointer.addEventListener("change", resetParallax);
 new ResizeObserver(easeSceneResize).observe(homeBackdrop);
