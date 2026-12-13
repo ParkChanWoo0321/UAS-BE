@@ -137,6 +137,11 @@ def create_app(simulator=None, *, capture_directory=None):
 
     @api.get("/api/status")
     async def state():
+        async def refresh_capture_settings():
+            with suppress(pymysql.MySQLError):
+                await asyncio.to_thread(captures.refresh_enabled)
+
+        await asyncio.gather(asyncio.to_thread(sim.refresh_history), refresh_capture_settings())
         return await status_updates.refresh()
 
     @api.get("/api/status/events")
@@ -166,7 +171,7 @@ def create_app(simulator=None, *, capture_directory=None):
     async def start(target: Target):
         if not target_in_area(target.north, target.east):
             raise HTTPException(422, "목표점을 지도에 표시된 임무 설정 범위 안에 지정해 주세요.")
-        await asyncio.to_thread(captures.initialize)
+        await asyncio.to_thread(captures.refresh_enabled)
         run = await asyncio.to_thread(sim.start, target.model_dump())
         return {**run, "status": await status_updates.refresh()}
 

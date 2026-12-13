@@ -8,7 +8,7 @@ from fastapi import APIRouter, Depends, HTTPException, Path, Query, Request
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, StrictBool, StringConstraints
 
-from .capture_store import PHOTO, VIDEO
+from .capture_store import CapturePending, PHOTO, VIDEO
 from .database import korean_day
 
 
@@ -86,10 +86,13 @@ def create_capture_router(store, require_write_access, *, training_store=None):
 
     @router.delete("/{run_id}/{capture_id}", dependencies=[Depends(require_write_access)])
     def delete_record(run_id: Annotated[int, Path(gt=0, le=2**64 - 1)], capture_id: UUID):
-        result = store.delete(run_id, capture_id.hex)
-        if result is None:
+        try:
+            deleted = store.delete(run_id, capture_id.hex)
+        except CapturePending as error:
+            raise HTTPException(409, str(error)) from error
+        if not deleted:
             raise HTTPException(404, "삭제할 촬영 기록을 찾을 수 없습니다.")
-        return result
+        return {"deleted": True}
 
     @router.get("/{run_id}/{capture_id}/{kind}")
     def media(request: Request, run_id: int, capture_id: UUID, kind: Literal["photo", "video"]):

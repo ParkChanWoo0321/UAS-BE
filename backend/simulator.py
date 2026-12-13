@@ -66,6 +66,7 @@ class Simulator:
         self.capture_weights = capture_weights
         self.guard = threading.RLock()
         self.bootstrap_lock = threading.Lock()
+        self.history_lock = threading.Lock()
         self.start_lock = threading.Lock()
         self.write_lock = threading.RLock()
         self.history_thread = None
@@ -92,7 +93,7 @@ class Simulator:
             now = time.monotonic()
             if now >= self.next_history_refresh and not (self.history_thread and self.history_thread.is_alive()):
                 self.next_history_refresh = now + HISTORY_REFRESH_SECONDS
-                self.history_thread = threading.Thread(target=self._refresh_history, daemon=True)
+                self.history_thread = threading.Thread(target=self.refresh_history, daemon=True)
                 self.history_thread.start()
                 if self.final_write_pending:
                     self._schedule_write()
@@ -109,17 +110,21 @@ class Simulator:
                 "history": self.history,
             }
 
-    def _refresh_history(self):
-        try:
-            self._bootstrap()
-            history = self.store.recent()
-        except pymysql.MySQLError:
+    def refresh_history(self):
+        # A manual refresh and the background thread publish rows in read order.
+        with self.history_lock:
+            try:
+                self._bootstrap()
+                history = self.store.recent()
+            except pymysql.MySQLError:
+                with self.guard:
+                    self.database_ready = False
+            else:
+                with self.guard:
+                    self.history = history
+                    self.database_ready = True
             with self.guard:
-                self.database_ready = False
-        else:
-            with self.guard:
-                self.history = history
-                self.database_ready = True
+                self.next_history_refresh = time.monotonic() + HISTORY_REFRESH_SECONDS
 
     def start(self, target):
         with self.start_lock:

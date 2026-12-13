@@ -22,6 +22,7 @@ else:
     from detection_settings import BOAT_CONFIDENCE, BOAT_IMAGE_SIZE, DETECTIONS_NAME
 
 
+RECORDING_PREFIX = ".recording-"
 VIDEO_FPS = 8
 HIGH_QUALITY_VIDEO_FPS = 24
 VIDEO_SECONDS = 5
@@ -197,7 +198,7 @@ class CaptureArchive:
 
     def start(self, image, stamp, received, position, detections):
         self.next_capture = stamp + CAPTURE_INTERVAL
-        folder = self.directory / uuid4().hex
+        folder = self.directory / (RECORDING_PREFIX + uuid4().hex)
         folder.mkdir(parents=True)
         if not cv2.imwrite(str(folder / "photo.jpg"), image):
             raise OSError("Could not write patrol photo")
@@ -215,6 +216,7 @@ class CaptureArchive:
         if not writer.isOpened():
             writer.release()
             (folder / "clip.tmp.webm").unlink(missing_ok=True)
+            self._publish(folder)
             print("Could not open VP8 video encoder", file=sys.stderr, flush=True)
             return False
         self.folder, self.details, self.writer = folder, details, writer
@@ -261,18 +263,20 @@ class CaptureArchive:
         self.last_image = None
         self.pending_image = None
         pending = self.folder / "clip.tmp.webm"
-        try:
-            if self.frame_count >= 2 and pending.is_file() and pending.stat().st_size > 0:
-                pending.replace(self.folder / "clip.webm")
-                self.details["video_seconds"] = round(self.frame_count / self.fps, 2)
-                write_json(self.folder / "details.json", self.details)
-                return True
-            else:
-                pending.unlink(missing_ok=True)
-        except FileNotFoundError:
-            # The console can delete a capture while its clip is still being written.
-            return False
-        return False
+        saved = self.frame_count >= 2 and pending.is_file() and pending.stat().st_size > 0
+        if saved:
+            pending.replace(self.folder / "clip.webm")
+            self.details["video_seconds"] = round(self.frame_count / self.fps, 2)
+            write_json(self.folder / "details.json", self.details)
+        else:
+            pending.unlink(missing_ok=True)
+        self._publish(self.folder)
+        return saved
+
+    @staticmethod
+    def _publish(folder):
+        # The console only imports finalized directories.
+        folder.rename(folder.with_name(folder.name.removeprefix(RECORDING_PREFIX)))
 
 
 def boat_detector(weights, *, high_quality=False):

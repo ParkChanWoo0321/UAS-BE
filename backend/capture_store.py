@@ -13,6 +13,20 @@ LOG = logging.getLogger(__name__)
 CHUNK_SIZE = 256 * 1024
 PHOTO, VIDEO = 0, 1
 
+RECORDING_PREFIX = ".recording-"
+SAVED_PREFIX = ".saved-"
+HAS_VIDEO = f"""
+    c.video_size IS NOT NULL AND EXISTS (
+        SELECT 1 FROM maritime_console_capture_media AS video
+        WHERE video.run_id = c.run_id AND video.capture_id = c.id
+          AND video.kind = {VIDEO} AND video.chunk_no = 0
+    )
+"""
+
+
+class CapturePending(Exception):
+    pass
+
 
 class CaptureStore:
     def __init__(self, database, spool):
@@ -21,7 +35,7 @@ class CaptureStore:
         self._lock = threading.Lock()
         self._initialized = False
         self._enabled = False
-        self._imported = None
+        self._spool_lock = threading.Lock()
 
     def initialize(self):
         with self._lock:
@@ -65,17 +79,19 @@ class CaptureStore:
                         id TINYINT UNSIGNED PRIMARY KEY, enabled BOOLEAN NOT NULL
                     ) ENGINE=InnoDB
                 """)
-                cursor.execute("""
-                    CREATE TABLE IF NOT EXISTS maritime_console_capture_deletions (
-                        run_id BIGINT UNSIGNED NOT NULL,
-                        id CHAR(32) CHARACTER SET ascii NOT NULL,
-                        PRIMARY KEY (run_id, id)
-                    ) ENGINE=InnoDB
-                """)
                 cursor.execute("INSERT IGNORE INTO maritime_console_capture_settings (id, enabled) VALUES (1, TRUE)")
-                cursor.execute("SELECT enabled FROM maritime_console_capture_settings WHERE id = 1")
-                self._enabled = bool(cursor.fetchone()["enabled"])
+                self._read_enabled(cursor)
             self._initialized = True
+
+    def _read_enabled(self, cursor):
+        cursor.execute("SELECT enabled FROM maritime_console_capture_settings WHERE id = 1")
+        setting = cursor.fetchone()
+        self._enabled = bool(setting and setting["enabled"])
+
+    def refresh_enabled(self):
+        self.initialize()
+        with self._lock, self.database.cursor() as cursor:
+            self._read_enabled(cursor)
 
     def is_enabled(self):
         return self._enabled
@@ -83,31 +99,20 @@ class CaptureStore:
     def set_enabled(self, enabled):
         self.initialize()
         with self._lock, self.database.cursor() as cursor:
-            cursor.execute("UPDATE maritime_console_capture_settings SET enabled = %s WHERE id = 1", (enabled,))
+            cursor.execute("""
+                INSERT INTO maritime_console_capture_settings (id, enabled) VALUES (1, %s)
+                ON DUPLICATE KEY UPDATE enabled = %s
+            """, (enabled, enabled))
             self._enabled = enabled
 
     def sync(self):
-        self.initialize()
-        if not self.spool.is_dir():
-            return
-        with self.database.cursor() as cursor:
-            if self._imported is None:
-                cursor.execute("SELECT run_id, id, photo_size, video_size FROM maritime_console_captures")
-                self._imported = {
-                    (row["run_id"], row["id"], kind)
-                    for row in cursor.fetchall()
-                    for kind, column in ((PHOTO, "photo_size"), (VIDEO, "video_size"))
-                    if row[column] is not None
-                }
-            cursor.execute("SELECT run_id, id FROM maritime_console_capture_deletions")
-            deleted = {(row["run_id"], row["id"]) for row in cursor.fetchall()}
+        self.refresh_enabled()
         for run_id, capture_id, folder in self._folders():
-            if (run_id, capture_id) in deleted:
-                self._remove_folder(folder)
-                self._imported.discard((run_id, capture_id, PHOTO))
-                self._imported.discard((run_id, capture_id, VIDEO))
-            else:
-                self._import_folder(run_id, capture_id, folder)
+            with self._spool_lock:
+                if folder.name.startswith(SAVED_PREFIX):
+                    self._remove_folder(folder)
+                elif not folder.name.startswith(RECORDING_PREFIX):
+                    self._import_folder(run_id, capture_id, folder)
 
     def _folders(self, run_id=None):
         if not self.spool.is_dir():
@@ -121,8 +126,9 @@ class CaptureStore:
             for folder in run.iterdir():
                 if folder.is_symlink() or not folder.is_dir():
                     continue
+                name = folder.name.removeprefix(RECORDING_PREFIX).removeprefix(SAVED_PREFIX)
                 try:
-                    capture_id = UUID(folder.name).hex
+                    capture_id = UUID(name).hex
                 except ValueError:
                     continue
                 yield number, capture_id, folder
@@ -132,19 +138,13 @@ class CaptureStore:
         try:
             shutil.rmtree(folder)
         except FileNotFoundError:
-            return not folder.exists()
+            pass
         except OSError:
             LOG.warning("Could not remove patrol capture folder %s", folder, exc_info=True)
-            return False
-        return True
 
     def _import_folder(self, run_id, capture_id, folder):
-        photo_key = (run_id, capture_id, PHOTO)
-        video_key = (run_id, capture_id, VIDEO)
         photo, video = folder / "photo.jpg", folder / "clip.webm"
-        pending_photo = photo_key not in self._imported and photo.is_file() and not photo.is_symlink()
-        pending_video = video_key not in self._imported and video.is_file() and not video.is_symlink()
-        if not pending_photo and not pending_video:
+        if photo.is_symlink() or not photo.is_file() or (folder / "clip.tmp.webm").exists():
             return
         try:
             details = json.loads((folder / "details.json").read_text(encoding="utf-8"))
@@ -161,113 +161,109 @@ class CaptureStore:
                 seconds = None
         except (OSError, ValueError, KeyError, TypeError, OverflowError):
             return
+
+        media = [(PHOTO, photo)]
+        if video.is_file() and not video.is_symlink():
+            media.append((VIDEO, video))
+        elif seconds is not None:
+            # The manifest expects a video. Keep the originals until it is available.
+            return
+        record = run_id, capture_id
         try:
-            if pending_photo:
-                if not self._store_media(photo_key, photo, (captured_at, north, east, altitude, boats, confidence)):
-                    self._remove_folder(folder)
-                    return
-                self._imported.add(photo_key)
-            if pending_video and photo_key in self._imported:
-                if not self._store_media(video_key, video, (captured_at, north, east, altitude, boats, confidence), seconds):
-                    self._remove_folder(folder)
-                    return
-                self._imported.add(video_key)
+            self._store_capture(record, (captured_at, north, east, altitude, boats, confidence), media, seconds)
+            # Commit precedes the rename. An interrupted cleanup cannot be reimported.
+            retired = folder.with_name(SAVED_PREFIX + capture_id)
+            folder.rename(retired)
+            self._remove_folder(retired)
         except FileNotFoundError:
             return
         except OSError:
-            LOG.warning("Could not import patrol capture %s/%s", run_id, capture_id, exc_info=True)
+            LOG.warning("Could not archive patrol capture %s/%s", *record, exc_info=True)
 
-    def _store_media(self, key, path, details, seconds=None):
-        run_id, capture_id, kind = key
-        record = (run_id, capture_id)
-        with path.open("rb") as source, self.database.cursor(transaction=True) as cursor:
+    def _store_capture(self, record, details, media, seconds):
+        with self.database.cursor(transaction=True) as cursor:
             cursor.execute("""
                 INSERT INTO maritime_console_captures
                     (run_id, id, captured_at, north, east, altitude, boats, confidence)
                 VALUES (%s, %s, %s, %s, %s, %s, %s, %s)
                 ON DUPLICATE KEY UPDATE id = id
             """, (*record, *details))
-            # The capture row is locked before checking deletion, just as in delete().
-            cursor.execute("""
-                SELECT id FROM maritime_console_capture_deletions
-                WHERE run_id = %s AND id = %s FOR UPDATE
-            """, record)
-            if cursor.fetchone() is not None:
-                cursor.execute("DELETE FROM maritime_console_captures WHERE run_id = %s AND id = %s", record)
-                return False
             cursor.execute("""
                 SELECT photo_size, video_size FROM maritime_console_captures
                 WHERE run_id = %s AND id = %s FOR UPDATE
             """, record)
-            column = "photo_size" if kind == PHOTO else "video_size"
-            if cursor.fetchone()[column] is not None:
-                return True
-            size = 0
-            while data := source.read(CHUNK_SIZE):
-                cursor.execute("""
-                    INSERT INTO maritime_console_capture_media (run_id, capture_id, kind, chunk_no, data)
-                    VALUES (%s, %s, %s, %s, %s)
-                """, (*key, size // CHUNK_SIZE, data))
-                size += len(data)
-            if not size:
-                raise OSError("Capture media is empty")
-            if kind == PHOTO:
-                cursor.execute("""
-                    UPDATE maritime_console_captures SET photo_size = %s WHERE run_id = %s AND id = %s
-                """, (size, run_id, capture_id))
-            else:
-                cursor.execute("""
-                    UPDATE maritime_console_captures SET video_size = %s, video_seconds = %s
-                    WHERE run_id = %s AND id = %s
-                """, (size, seconds, run_id, capture_id))
-        return True
+            stored = cursor.fetchone()
+            for kind, path in media:
+                column = "photo_size" if kind == PHOTO else "video_size"
+                if stored[column] is not None:
+                    cursor.execute("""
+                        SELECT COALESCE(SUM(OCTET_LENGTH(data)), 0) AS bytes_stored
+                        FROM maritime_console_capture_media WHERE run_id = %s AND capture_id = %s AND kind = %s
+                    """, (*record, kind))
+                    if cursor.fetchone()["bytes_stored"] != stored[column] or stored[column] != path.stat().st_size:
+                        raise OSError("Cannot verify that the local file is archived")
+                    continue
+                size = 0
+                with path.open("rb") as source:
+                    while data := source.read(CHUNK_SIZE):
+                        cursor.execute("""
+                            INSERT INTO maritime_console_capture_media (run_id, capture_id, kind, chunk_no, data)
+                            VALUES (%s, %s, %s, %s, %s)
+                        """, (*record, kind, size // CHUNK_SIZE, data))
+                        size += len(data)
+                if not size:
+                    raise OSError("Capture media is empty")
+                if kind == PHOTO:
+                    cursor.execute("""
+                        UPDATE maritime_console_captures SET photo_size = %s WHERE run_id = %s AND id = %s
+                    """, (size, *record))
+                else:
+                    cursor.execute("""
+                        UPDATE maritime_console_captures SET video_size = %s, video_seconds = %s
+                        WHERE run_id = %s AND id = %s
+                    """, (size, seconds, *record))
+
+    def _pending(self, run_id, capture_id):
+        return any(key == capture_id for _, key, _ in self._folders(run_id))
 
     def delete(self, run_id, capture_id):
         self.initialize()
-        record = (run_id, capture_id)
-        with self.database.cursor(transaction=True) as cursor:
-            cursor.execute("""
-                SELECT id FROM maritime_console_captures WHERE run_id = %s AND id = %s FOR UPDATE
-            """, record)
-            if cursor.fetchone() is not None:
+        record = run_id, capture_id
+        with self._spool_lock:
+            if self._pending(*record):
+                raise CapturePending("촬영 파일 저장과 임시 파일 정리가 끝난 뒤 삭제할 수 있어요.")
+            with self.database.cursor(transaction=True) as cursor:
                 cursor.execute("""
-                    INSERT IGNORE INTO maritime_console_capture_deletions (run_id, id) VALUES (%s, %s)
+                    SELECT id FROM maritime_console_captures WHERE run_id = %s AND id = %s FOR UPDATE
                 """, record)
+                if cursor.fetchone() is None:
+                    return False
                 cursor.execute("""
                     DELETE FROM maritime_console_capture_media WHERE run_id = %s AND capture_id = %s
                 """, record)
                 cursor.execute("DELETE FROM maritime_console_captures WHERE run_id = %s AND id = %s", record)
-            else:
-                cursor.execute("""
-                    SELECT id FROM maritime_console_capture_deletions WHERE run_id = %s AND id = %s
-                """, record)
-                if cursor.fetchone() is None:
-                    return None
-        try:
-            removed = [self._remove_folder(folder) for _, key, folder in self._folders(run_id) if key == capture_id]
-            return {"cleanup_pending": not all(removed)}
-        except OSError:
-            LOG.warning("Could not check local files for patrol capture %s/%s", run_id, capture_id, exc_info=True)
-            return {"cleanup_pending": True}
+        return True
 
     def records(self, offset, limit, *, run_id=None, dates=None):
         self.initialize()
-        conditions, values = ["photo_size IS NOT NULL"], []
+        conditions, values = ["c.photo_size IS NOT NULL"], []
         if run_id is not None:
-            conditions.append("run_id = %s")
+            conditions.append("c.run_id = %s")
             values.append(run_id)
         if dates is not None:
-            conditions.append("captured_at >= %s AND captured_at < %s")
+            conditions.append("c.captured_at >= %s AND c.captured_at < %s")
             values.extend(dates)
         where = " AND ".join(conditions)
         with self.database.cursor(transaction=True) as cursor:
-            cursor.execute("SELECT COUNT(*) AS total FROM maritime_console_captures WHERE " + where, values)
+            with self._lock:
+                self._read_enabled(cursor)
+            cursor.execute("SELECT COUNT(*) AS total FROM maritime_console_captures AS c WHERE " + where, values)
             total = cursor.fetchone()["total"]
-            cursor.execute("""
-                SELECT run_id, id, captured_at, north, east, altitude, boats, confidence, video_seconds, video_name,
-                       video_size IS NOT NULL AS has_video
-                FROM maritime_console_captures WHERE """ + where + """
-                ORDER BY captured_at DESC, run_id DESC, id DESC LIMIT %s OFFSET %s
+            cursor.execute(f"""
+                SELECT c.run_id, c.id, c.captured_at, c.north, c.east, c.altitude, c.boats,
+                       c.confidence, c.video_seconds, c.video_name, ({HAS_VIDEO}) AS has_video
+                FROM maritime_console_captures AS c WHERE {where}
+                ORDER BY c.captured_at DESC, c.run_id DESC, c.id DESC LIMIT %s OFFSET %s
             """, (*values, limit, offset))
             items = [self._record(item) for item in cursor.fetchall()]
         return {"items": items, "total": total, "collection_enabled": self.is_enabled()}
@@ -275,10 +271,10 @@ class CaptureStore:
     def run_events(self, run_id):
         self.initialize()
         with self.database.cursor() as cursor:
-            cursor.execute("""
-                SELECT id, captured_at, video_size IS NOT NULL AS has_video
-                FROM maritime_console_captures WHERE run_id = %s AND photo_size IS NOT NULL
-                ORDER BY captured_at, id
+            cursor.execute(f"""
+                SELECT c.id, c.captured_at, ({HAS_VIDEO}) AS has_video
+                FROM maritime_console_captures AS c WHERE c.run_id = %s AND c.photo_size IS NOT NULL
+                ORDER BY c.captured_at, c.id
             """, (run_id,))
             events = cursor.fetchall()
         for event in events:
@@ -289,10 +285,10 @@ class CaptureStore:
     def record(self, run_id, capture_id):
         self.initialize()
         with self.database.cursor() as cursor:
-            cursor.execute("""
-                SELECT run_id, id, captured_at, north, east, altitude, boats, confidence, video_seconds, video_name,
-                       video_size IS NOT NULL AS has_video
-                FROM maritime_console_captures WHERE photo_size IS NOT NULL AND run_id = %s AND id = %s
+            cursor.execute(f"""
+                SELECT c.run_id, c.id, c.captured_at, c.north, c.east, c.altitude, c.boats,
+                       c.confidence, c.video_seconds, c.video_name, ({HAS_VIDEO}) AS has_video
+                FROM maritime_console_captures AS c WHERE c.run_id = %s AND c.id = %s AND c.photo_size IS NOT NULL
             """, (run_id, capture_id))
             item = cursor.fetchone()
         return self._record(item) if item else None
@@ -301,9 +297,9 @@ class CaptureStore:
         self.initialize()
         key = (run_id, capture_id)
         with self.database.cursor(transaction=True) as cursor:
-            cursor.execute("""
-                SELECT id FROM maritime_console_captures
-                WHERE run_id = %s AND id = %s AND photo_size IS NOT NULL AND video_size IS NOT NULL
+            cursor.execute(f"""
+                SELECT c.id FROM maritime_console_captures AS c
+                WHERE c.run_id = %s AND c.id = %s AND c.photo_size IS NOT NULL AND {HAS_VIDEO}
                 FOR UPDATE
             """, key)
             if cursor.fetchone() is None:
@@ -313,8 +309,8 @@ class CaptureStore:
             """, (name, *key))
             return True
 
-    @staticmethod
-    def _record(item):
+    def _record(self, item):
+        item["delete_ready"] = not self._pending(item["run_id"], item["id"])
         item["position"] = {name: item.pop(name) for name in ("north", "east", "altitude")}
         item["has_video"] = bool(item["has_video"])
         item["detector"] = "yolo" if item["confidence"] > 0 else "simulation_image"
@@ -323,12 +319,19 @@ class CaptureStore:
 
     def media_size(self, run_id, capture_id, kind):
         self.initialize()
+        video_available = f"AND {HAS_VIDEO}" if kind == VIDEO else ""
         with self.database.cursor() as cursor:
-            cursor.execute("""
-                SELECT photo_size, video_size FROM maritime_console_captures WHERE run_id = %s AND id = %s
-            """, (run_id, capture_id))
-            row = cursor.fetchone()
-        return row and row["photo_size" if kind == PHOTO else "video_size"]
+            # Only the last chunk is variable in size, including after a SQL media edit.
+            cursor.execute(f"""
+                SELECT m.chunk_no, OCTET_LENGTH(m.data) AS last_size
+                FROM maritime_console_capture_media AS m
+                JOIN maritime_console_captures AS c ON c.run_id = m.run_id AND c.id = m.capture_id
+                WHERE m.run_id = %s AND m.capture_id = %s AND m.kind = %s
+                  AND c.photo_size IS NOT NULL {video_available}
+                ORDER BY m.chunk_no DESC LIMIT 1
+            """, (run_id, capture_id, kind))
+            tail = cursor.fetchone()
+        return tail and tail["chunk_no"] * CHUNK_SIZE + tail["last_size"]
 
     def media_bytes(self, run_id, capture_id, kind, first, last):
         with self.database.cursor(streaming=True) as cursor:

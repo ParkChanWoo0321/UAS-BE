@@ -197,6 +197,8 @@ function showCapture(item) {
     : "시뮬레이션 영상 분석";
   byId("capture-position").textContent = "N " + measurement.format(item.position.north)
     + " m / E " + measurement.format(item.position.east) + " m · 고도 " + measurement.format(item.position.altitude) + " m";
+  removeButton.disabled = deleting || item.delete_ready === false;
+  removeButton.title = item.delete_ready === false ? "임시 파일 정리가 끝나면 삭제할 수 있어요." : "";
   watch.hidden = !item.has_video;
   byId("capture-video-metadata").hidden = !item.has_video;
   byId("capture-video-name").textContent = item.video_name || "순찰 영상";
@@ -391,7 +393,7 @@ async function refresh(request, requestedPage = request?.page ?? page) {
 }
 
 removeButton.addEventListener("click", () => {
-  if (!selectedKey || deleting || pageRequest) return;
+  if (!selectedKey || removeButton.disabled || pageRequest) return;
   deleteKey = selectedKey;
   deleteDialog.returnValue = "";
   byId("capture-delete-description").textContent =
@@ -420,13 +422,11 @@ deleteDialog.addEventListener("close", async () => {
       const error = await response.json().catch(() => ({}));
       throw new Error(typeof error.detail === "string" ? error.detail : "촬영 기록을 삭제하지 못했습니다.");
     }
-    const result = missing ? {} : await response.json();
     if (records.some((item) => captureKey(item) === target)) {
       total = Math.max(0, total - 1);
       renderRecords(records.filter((item) => captureKey(item) !== target));
     }
     deleteStatus.textContent = missing ? "이미 목록에서 사라진 기록입니다."
-      : result.cleanup_pending ? "촬영 기록을 삭제했습니다. 남은 저장 파일은 자동으로 정리합니다."
       : "촬영 기록을 삭제했습니다.";
     removed = true;
   } catch (error) {
@@ -436,7 +436,7 @@ deleteDialog.addEventListener("close", async () => {
       : error.message;
   } finally {
     deleting = false;
-    removeButton.disabled = false;
+    removeButton.disabled = records.find((item) => captureKey(item) === selectedKey)?.delete_ready === false;
     await refresh();
     if (removed && !section.hidden && (document.activeElement === removeButton || document.activeElement === document.body)) {
       const next = gallery.querySelector('[aria-pressed="true"]') ?? byId("capture-title");
