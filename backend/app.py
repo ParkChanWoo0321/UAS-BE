@@ -48,9 +48,9 @@ def same_origin_control(x_maritime_control: Annotated[str | None, Header()] = No
 def create_app(simulator=None, *, capture_directory=None):
     database = Database()
     spool = Path(capture_directory or runtime_root() / "captures")
-    captures = CaptureStore(database, spool)
-    training = TrainingService()
     runs = RunStore(database)
+    captures = CaptureStore(database, spool, runs=runs)
+    training = TrainingService()
     sim = simulator or Simulator(runs, capture_directory=spool, capture_enabled=captures.is_enabled,
                                  capture_weights=training.current_weights)
 

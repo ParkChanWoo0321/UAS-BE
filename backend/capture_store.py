@@ -9,6 +9,8 @@ from uuid import UUID
 
 from pymysql import MySQLError
 
+from .storage import RunStore
+
 LOG = logging.getLogger(__name__)
 CHUNK_SIZE = 256 * 1024
 PHOTO, VIDEO = 0, 1
@@ -29,8 +31,9 @@ class CapturePending(Exception):
 
 
 class CaptureStore:
-    def __init__(self, database, spool):
+    def __init__(self, database, spool, *, runs=None):
         self.database = database
+        self.runs = RunStore(database) if runs is None else runs
         self.spool = Path(spool)
         self._lock = threading.Lock()
         self._initialized = False
@@ -41,6 +44,7 @@ class CaptureStore:
         with self._lock:
             if self._initialized:
                 return
+            self.runs.ensure_table()
             with self.database.cursor() as cursor:
                 cursor.execute("""
                     CREATE TABLE IF NOT EXISTS maritime_console_captures (
@@ -53,7 +57,9 @@ class CaptureStore:
                         video_seconds DOUBLE NULL,
                         video_name VARCHAR(80) CHARACTER SET utf8mb4 NULL,
                         PRIMARY KEY (run_id, id),
-                        KEY captures_by_date (captured_at, run_id, id)
+                        KEY captures_by_date (captured_at, run_id, id),
+                        CONSTRAINT fk_console_captures_run
+                            FOREIGN KEY (run_id) REFERENCES maritime_console_runs (id) ON DELETE RESTRICT
                     ) ENGINE=InnoDB
                 """)
                 cursor.execute("SHOW COLUMNS FROM maritime_console_captures WHERE Field = 'video_name'")
@@ -71,7 +77,10 @@ class CaptureStore:
                         run_id BIGINT UNSIGNED NOT NULL, capture_id CHAR(32) CHARACTER SET ascii NOT NULL,
                         kind TINYINT UNSIGNED NOT NULL, chunk_no INT UNSIGNED NOT NULL,
                         data MEDIUMBLOB NOT NULL,
-                        PRIMARY KEY (run_id, capture_id, kind, chunk_no)
+                        PRIMARY KEY (run_id, capture_id, kind, chunk_no),
+                        CONSTRAINT fk_console_capture_media_capture
+                            FOREIGN KEY (run_id, capture_id) REFERENCES maritime_console_captures (run_id, id)
+                            ON DELETE CASCADE
                     ) ENGINE=InnoDB
                 """)
                 cursor.execute("""

@@ -43,7 +43,9 @@ class RunStore:
                     north DOUBLE NOT NULL,
                     east DOUBLE NOT NULL,
                     altitude DOUBLE NOT NULL,
-                    PRIMARY KEY (run_id, sampled_at)
+                    PRIMARY KEY (run_id, sampled_at),
+                    CONSTRAINT fk_console_run_points_run
+                        FOREIGN KEY (run_id) REFERENCES maritime_console_runs (id) ON DELETE RESTRICT
                 ) ENGINE=InnoDB
             """)
 
