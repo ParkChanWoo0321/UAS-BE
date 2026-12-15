@@ -1,13 +1,19 @@
 #!/usr/bin/env bash
 # Adapter for the upstream project's native Ubuntu desktop installation.
 set -eo pipefail
-runtime_root="$HOME/maritime-setup"
+runtime_root="${MARITIME_RUNTIME_ROOT:-$HOME/maritime-setup}"
 marker="$runtime_root/active-run"
 read -r run_dir < "$marker"
 [[ "$run_dir" == "$runtime_root/runs/"* && -d "$run_dir" ]] || exit 1
-run_slice=$(systemd-escape --suffix=slice "maritime_${run_dir##*/}")
+package=$(cd "$(dirname "$0")" && pwd)
+if [[ ${MARITIME_NATIVE_SCOPES:-1} != 0 ]]; then
+    run_slice=$(systemd-escape --suffix=slice "maritime_${run_dir##*/}")
+fi
 case "$1" in
   stop)
+    if [[ ${MARITIME_NATIVE_SCOPES:-1} == 0 ]]; then
+        exec /usr/bin/python3 -B "$package/native_processes.py" "$run_dir" "$marker" stop
+    fi
     if [[ $(systemctl --user show --property=LoadState --value "$run_slice") != not-found ]]; then
         systemctl --user stop "$run_slice"
     fi
@@ -15,7 +21,7 @@ case "$1" in
     ;;
   exec)
     shift
-    project_root=$(cd "$(dirname "$0")/.." && pwd)
+    project_root=$(dirname "$package")
     # ROS binary modules must run with the interpreter matching the installed ROS distribution.
     if [[ -z ${ROS_DISTRO:-} && -r /opt/ros/humble/setup.bash ]]; then
       source /opt/ros/humble/setup.bash
@@ -33,6 +39,12 @@ case "$1" in
       export PX4_GZ_WORLDS="$project_root/worlds"
     fi
     export GZ_SIM_RESOURCE_PATH="$project_root/models:$PX4_GZ_MODELS${GZ_SIM_RESOURCE_PATH:+:$GZ_SIM_RESOURCE_PATH}"
+    if [[ -d "$runtime_root/patrol-yolo" ]]; then
+        export YOLO_CONFIG_DIR="$runtime_root/patrol-yolo"
+    fi
+    if [[ ${MARITIME_NATIVE_SCOPES:-1} == 0 ]]; then
+        exec /usr/bin/python3 -B "$package/native_processes.py" "$run_dir" "$marker" exec "$@"
+    fi
     exec systemd-run --user --scope --quiet --slice="$run_slice" -- "$@"
     ;;
   *) exit 2 ;;

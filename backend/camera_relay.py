@@ -16,6 +16,7 @@ from starlette.responses import StreamingResponse
 import uvicorn
 
 from .live_camera import display_preview_path, preview_stream, readable_preview_path
+from .runtime_paths import runtime_root
 
 
 RELAY_PORT_OFFSET = 1000
@@ -52,7 +53,7 @@ class ActiveCamera:
 
 
 def create_app(console_port, setup=None):
-    setup = Path(setup) if setup is not None else Path.home() / "maritime-setup"
+    setup = Path(setup) if setup is not None else runtime_root()
     cameras = {"full": ActiveCamera(setup), "display": ActiveCamera(setup, display=True)}
     origins = [f"http://{host}:{console_port}" for host in (LOOPBACK, "localhost")]
     app = FastAPI(openapi_url=None, docs_url=None, redoc_url=None)

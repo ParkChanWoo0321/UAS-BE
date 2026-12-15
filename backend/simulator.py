@@ -18,7 +18,7 @@ from .desktop_views import open_gazebo_view, open_ground_control, stop_ground_co
 from .detection_settings import DETECTIONS_NAME
 from .live_camera import preview_path, readable_preview_path
 from .patrol_capture import CAPTURE_CHECKS, CapturePreparationError, PatrolCapture
-from .runtime_paths import resolve_launcher
+from .runtime_paths import resolve_launcher, runtime_root
 from .sim_runtime import GAZEBO_LOCAL_IP
 
 LOG = logging.getLogger(__name__)
@@ -60,7 +60,7 @@ class Simulator:
     def __init__(self, store, launcher=None, setup=None, *, capture_directory=None, capture_enabled=None, capture_weights=None):
         self.store = store
         self.launcher = Path(launcher) if launcher is not None else resolve_launcher()
-        self.setup = Path(setup or Path.home() / "maritime-setup")
+        self.setup = Path(setup or runtime_root())
         self.capture_directory = Path(capture_directory or self.setup / "captures")
         self.capture_enabled = capture_enabled
         self.capture_weights = capture_weights

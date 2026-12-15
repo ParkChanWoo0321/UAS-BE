@@ -6,6 +6,10 @@ import shutil
 BACKEND = Path(__file__).resolve().parent
 
 
+def runtime_root():
+    return Path(os.environ.get("MARITIME_RUNTIME_ROOT", Path.home() / "maritime-setup")).expanduser()
+
+
 def resolve_launcher():
     installed = Path.home() / ".local/bin/maritime"
     if installed.is_file() and os.access(installed, os.X_OK):

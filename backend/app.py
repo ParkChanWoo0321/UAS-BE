@@ -21,6 +21,7 @@ from .live_camera import detection_events, preview_events, preview_stream
 from .mission_area import CAPTURE_TEST_MISSION, TARGET_AREA, target_in_area
 from .mission_routes import create_mission_router
 from .mission_storage import MissionStore
+from .runtime_paths import runtime_root
 from .schemas import Target
 from .simulator import ControlError, Simulator
 from .status_updates import StatusUpdates
@@ -46,7 +47,7 @@ def same_origin_control(x_maritime_control: Annotated[str | None, Header()] = No
 
 def create_app(simulator=None, *, capture_directory=None):
     database = Database()
-    spool = Path(capture_directory or Path.home() / "maritime-setup/captures")
+    spool = Path(capture_directory or runtime_root() / "captures")
     captures = CaptureStore(database, spool)
     training = TrainingService()
     runs = RunStore(database)
