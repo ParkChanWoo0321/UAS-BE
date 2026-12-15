@@ -1,14 +1,14 @@
-import { createRoadQueue } from "./home-harbor-road.js";
 import { createTrafficModels } from "./home-traffic-models.js?v=quay-axles-light";
 import { createQuayShutter } from "./home-quay-shutter.js?v=quay-service-actions";
-import { createQuayCrossing } from "./home-quay-crossing.js?v=quay-service-actions";
+import { createQuayCrossing } from "./home-quay-crossing.js?v=paved-lanes";
 
 const zones = [
+  { selector: ".patrol-quay-worker--pier", initial: 0, stops: [0, 48, 100], access: true, screenExit: true, walking: true, pace: [82, 108] },
   { selector: ".patrol-quay-worker--title", initial: 0, stops: [0, 34, 52, 76, 100], access: true, screenExit: true, walking: true },
-  { selector: ".patrol-quay-worker--alley", initial: 0, stops: [0, 36, 57, 80, 96], access: true, walking: true },
+  { selector: ".patrol-quay-worker--alley", initial: 0, stops: [0, 36, 58, 79, 98], access: true, walking: true },
   { selector: ".patrol-quay-worker--office", initial: 0, stops: [0, 34, 56, 77, 95], access: true, walking: true },
   { selector: ".patrol-quay-worker--berth", initial: 100, compactInitial: 61, firstStop: 73, compactStop: 8,
-    stops: [8, 25, 45, 67, 82, 100], screenExit: true, walking: true, pace: [182, 222] },
+    stops: [0, 25, 45, 67, 82, 100], access: true, screenExit: true, walking: true, pace: [182, 222] },
 ];
 
 function randomBetween(min, max) {
@@ -28,6 +28,8 @@ const cityRoad = [
   [225, 160, 165], [220, 161.5, 166], [215, 156, 160], [210, 155, 159],
   [205, 159, 164], [201, 170, 176], [196, 185, 191], [191, 196, 203],
   [185, 219, 226], [180, 243, 249], [175, 266, 273],
+  // Continue beyond the top crop, so an actor completes its trip out of view.
+  [166, 289, 296], [148, 328, 335],
 ];
 
 function cityLane(column) {
@@ -46,10 +48,8 @@ function cityLane(column) {
 }
 
 function createCityTraffic(activity, trafficModels) {
-  activity.style.setProperty("--city-south-lane", cityLane(1));
-  activity.style.setProperty("--city-north-lane", cityLane(2));
   const template = activity.querySelector(".patrol-city-car-template");
-  const vehicles = new Map();
+  const trips = new Set();
   // Along the photographed road, distance on screen shrinks with depth.
   // For a station s from 0 to 1, elapsed time is proportional to s + 1.4*s³.
   const perspective = 1.4;
@@ -58,33 +58,12 @@ function createCityTraffic(activity, trafficModels) {
   const control = 1 / (3 * (1 + perspective));
   const easing = `cubic-bezier(${control}, 0.33333333, ${2 * control}, 0.66666667)`;
   const headway = 1050;
-  const queue = createRoadQueue(vehicles, headway);
   const lanes = {
-    north: { lastDeparture: -Infinity, entryTime: 0 },
-    south: { lastDeparture: -Infinity, entryTime: 0 },
+    north: { lastDeparture: -Infinity },
+    south: { lastDeparture: -Infinity },
   };
   let timer;
-
-  function clockAt(distance) {
-    const station = distance / 100;
-    return nearTravelTime * (station + perspective * station ** 3);
-  }
-
-  function screenEdgeDistance(vehicle, side, outside, inside) {
-    const body = vehicle.querySelector(".patrol-traffic-model") ?? vehicle.querySelector(".patrol-quay-vehicle");
-    vehicle.style.setProperty("--quay-distance", outside);
-    if (body.getBoundingClientRect()[side] > -8) return outside;
-    vehicle.style.setProperty("--quay-distance", inside);
-    if (body.getBoundingClientRect()[side] <= -8) return outside;
-
-    for (let sample = 0; sample < 9; sample += 1) {
-      const distance = (outside + inside) / 2;
-      vehicle.style.setProperty("--quay-distance", distance);
-      if (body.getBoundingClientRect()[side] <= -8) outside = distance;
-      else inside = distance;
-    }
-    return outside;
-  }
+  let pausedAt;
 
   function requestDeparture() {
     enter(Math.random() < .5 ? "north" : "south");
@@ -104,45 +83,15 @@ function createCityTraffic(activity, trafficModels) {
     vehicle.dataset.kind = mix < .6 ? "car" : mix < .85 ? "van" : "truck";
     trafficModels.register(vehicle, vehicle.dataset.kind);
     activity.insertBefore(vehicle, template);
-    const northbound = direction === "north";
-    const bounds = activity.getBoundingClientRect();
-    const prev = lane.bounds;
-    if (!prev || Math.abs(bounds.left - prev.left) > 1 || Math.abs(bounds.top - prev.top) > 1 ||
-        Math.abs(bounds.width - prev.width) > 1 || Math.abs(bounds.height - prev.height) > 1) {
-      // A tiny positive distance keeps the first wheel sample on the CSS shape itself.
-      lane.nearTime = clockAt(screenEdgeDistance(vehicle, "right", .1, 100));
-      lane.farTime = clockAt(screenEdgeDistance(vehicle, "bottom", 100, .1));
-      lane.bounds = bounds;
-    }
-    const departure = performance.now();
-    // Spacing in travel time keeps the same physical headway as cars recede or the crop changes.
-    const entrance = northbound ? lane.nearTime : fullTrip - lane.farTime;
-    const predecessorTime = lane.tail && vehicles.has(lane.tail) ? lane.tail.currentTime : Infinity;
-    const entryTime = Math.min(entrance, predecessorTime - headway, lane.entryTime + departure - lane.lastDeparture - headway);
-    const exitTime = northbound ? lane.farTime : fullTrip - lane.nearTime;
     const trip = vehicle.animate([{ "--quay-distance": "0" }, { "--quay-distance": "100" }], {
-      duration: fullTrip, direction: northbound ? "normal" : "reverse",
-      easing, endDelay: exitTime - fullTrip,
-      fill: "forwards",
+      duration: fullTrip, direction: direction === "north" ? "normal" : "reverse",
+      easing,
+      fill: "both",
     });
-    const startTime = departure - entryTime;
-    trip.startTime = startTime;
-    lane.lastDeparture = departure;
-    lane.entryTime = entryTime;
-    lane.tail = trip;
-    vehicles.set(trip, vehicle);
-    const width = window.innerWidth;
-    const height = window.innerHeight;
+    lane.lastDeparture = performance.now();
+    trips.add(trip);
     trip.onfinish = () => {
-      // A resize can bring the old off-screen exit back into view. Complete that trip to its real end.
-      if (trip.effect.getTiming().endDelay < 0 && (width !== window.innerWidth || height !== window.innerHeight)) {
-        const elapsed = trip.currentTime;
-        trip.effect.updateTiming({ endDelay: 0 });
-        trip.currentTime = elapsed;
-        trip.play();
-        return;
-      }
-      if (!vehicles.delete(trip)) return;
+      trips.delete(trip);
       trafficModels.remove(vehicle);
       vehicle.remove();
     };
@@ -151,23 +100,20 @@ function createCityTraffic(activity, trafficModels) {
 
   function setActive(value) {
     if (value) {
+      if (pausedAt !== undefined) {
+        const pause = performance.now() - pausedAt;
+        for (const lane of Object.values(lanes)) lane.lastDeparture += pause;
+        for (const trip of trips) trip.play();
+        pausedAt = undefined;
+      }
       timer = window.setTimeout(requestDeparture, 400);
       return;
     }
-    queue.finish();
+    pausedAt = performance.now();
     window.clearTimeout(timer);
-    for (const lane of Object.values(lanes)) {
-      lane.lastDeparture = -Infinity;
-      lane.bounds = undefined;
-    }
-    for (const [trip, vehicle] of vehicles) {
-      trip.cancel();
-      trafficModels.remove(vehicle);
-      vehicle.remove();
-    }
-    vehicles.clear();
+    for (const trip of trips) trip.pause();
   }
-  return { setActive, queue };
+  return { setActive };
 }
 
 function chooseStop(actor) {
@@ -186,12 +132,27 @@ export function createQuayActivity(backdrop) {
   const compact = photo.clientWidth > backdrop.clientWidth * 1.16;
   const activity = backdrop.querySelector(".patrol-quay-activity");
   const trafficModels = createTrafficModels(photo);
+  const supportsPaths = CSS.supports("offset-path", "shape(from 0 0, line to 1px 1px)");
   const staticVehicles = [
     [".patrol-quay-vehicle--title", "van"],
     [".patrol-quay-vehicle--lower", "truck"],
     [".patrol-dock-traffic", "tug"],
   ];
-  if (CSS.supports("offset-path", "shape(from 0 0, line to 1px 1px)")) {
+  if (supportsPaths) {
+    const routes = photo.querySelectorAll(".patrol-quay-worker-route, .patrol-quay-vehicle-route, .patrol-dock-traffic");
+    const paths = [...routes].map(route => [route, "--quay-path", getComputedStyle(route).getPropertyValue("--quay-path")]);
+    paths.push([activity, "--city-south-lane", cityLane(1)], [activity, "--city-north-lane", cityLane(2)]);
+    function sizePaths() {
+      const { clientWidth, clientHeight } = photo;
+      for (const [route, property, shape] of paths) {
+        // An idle actor can retain the previous percentage-path transform after a resize.
+        const sized = shape.replace(/(-?[\d.]+)%\s+(-?[\d.]+)%/g, (_, x, y) =>
+          `${(x * clientWidth / 100).toFixed(3)}px ${(y * clientHeight / 100).toFixed(3)}px`);
+        route.style.setProperty(property, sized);
+      }
+    }
+    sizePaths();
+    new ResizeObserver(sizePaths).observe(photo);
     for (const [selector, kind] of staticVehicles) {
       trafficModels.register(photo.querySelector(selector), kind);
     }
@@ -258,11 +219,10 @@ export function createQuayActivity(backdrop) {
 
   return {
     paintStill: trafficModels.render,
-    roadQueue: cityTraffic.queue,
     setActive(value) {
       if (active === value) return;
       active = value;
-      if (CSS.supports("offset-path", "shape(from 0 0, line to 1px 1px)")) {
+      if (supportsPaths) {
         setShutterActive(value);
         setCrossingActive(value);
         cityTraffic.setActive(value);

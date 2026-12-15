@@ -714,10 +714,6 @@ dialog.flight-camera-dialog {
   from { opacity: .64; scale: .965; }
   to { opacity: 1; scale: 1; }
 }
-@keyframes home-camera-approach {
-  from { scale: 1; }
-  to { scale: 1.018; }
-}
 @keyframes home-mission-wash {
   from { opacity: .51; }
   to { opacity: 1; }
@@ -746,7 +742,7 @@ dialog.flight-camera-dialog {
   .skip-link:focus { animation: content-enter 165ms var(--motion-ease); }
   .patrol-photo { scale: 1.018; }
   body[data-view="home"] .patrol-photo {
-    animation: home-camera-approach 1.05s var(--motion-ease) both, harbor-cloud-drift 36s ease-in-out -9s infinite;
+    animation: harbor-cloud-drift 36s ease-in-out -9s infinite;
   }
   body[data-route-from-home] .patrol-backdrop::after {
     animation: home-mission-wash 380ms var(--motion-ease);
@@ -784,12 +780,6 @@ dialog.flight-camera-dialog {
     animation: flight-camera-expand 190ms var(--motion-ease);
   }
   dialog[open]::backdrop { animation: backdrop-appear 180ms ease-out; }
-}
-@media (pointer: fine) and (prefers-reduced-motion: no-preference) {
-  body[data-view="home"] .patrol-photo {
-    transform: translate(var(--home-pointer-x, 0px), var(--home-pointer-y, 0px)) scale(1.006);
-    transition: opacity 420ms var(--motion-ease), transform 310ms var(--motion-ease);
-  }
 }
 @media (hover: hover) and (prefers-reduced-motion: no-preference) {
   .brand:hover .brand-emblem img { scale: 1.055; }

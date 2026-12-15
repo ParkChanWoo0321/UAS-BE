@@ -1,7 +1,6 @@
-import { createWaterMotion } from "./home-water.js?v=harbor-finish";
+import { createWaterMotion } from "./home-water.js?v=fixed-water";
 import { pulseHomeAction } from "./home-feedback.js?v=harbor-finish";
-import { createQuayActivity } from "./home-quay-activity.js?v=harbor-scenes";
-import { createHarborScenes } from "./home-harbor-program.js?v=quay-observations-2";
+import { createQuayActivity } from "./home-quay-activity.js?v=paved-lanes";
 
 const backdrop = document.querySelector(".patrol-backdrop");
 const quayActivity = createQuayActivity(backdrop);
@@ -13,16 +12,12 @@ const seaPhotoReady = seaPhoto.decode().then(() => {
   backdrop.dataset.photoReady = "";
   return true;
 }, () => false);
-const harborScenes = createHarborScenes(photo, seaPhoto, quayActivity.roadQueue);
 const vessel = scene.querySelector(".patrol-vessel");
 const hull = vessel.querySelector(".patrol-hull");
 const bowWave = vessel.querySelector(".patrol-bow-wave");
 const aircraft = scene.querySelector(".patrol-aircraft");
 const gimbalHead = aircraft.querySelector(".patrol-gimbal-head");
 const shadow = scene.querySelector(".patrol-aircraft-shadow");
-const beam = scene.querySelector(".patrol-gimbal-beam");
-const searchSpot = scene.querySelector(".patrol-search-spot");
-const reticle = scene.querySelector(".patrol-reticle");
 const trawler = photo.querySelector(".patrol-traffic-trawler");
 const coastalBoat = photo.querySelector(".patrol-traffic-coastal");
 const vesselStern = { boat: vessel, x: 0.679, y: 0.681 };
@@ -94,7 +89,6 @@ function paintBuoyPassage(elapsedMs) {
 function paint(progress, trafficProgress) {
   const travel = travelAt(progress);
   const focus = smooth(progress, .50, .64);
-  const following = smooth(progress, .61, .82);
   scene.style.setProperty("--patrol-follow-strength", focus);
   const attention = smooth(progress, .535, .645) * (1 - smooth(progress, .68, .84));
   const shipX = vesselStart - vesselTravel * travel;
@@ -129,7 +123,6 @@ function paint(progress, trafficProgress) {
   coastalBoat.style.translate = `${-9.6 * trafficTravel}% ${.16 * trafficSwell}%`;
   photo.style.setProperty("--patrol-trawler-travel", trafficTravel);
   photo.style.setProperty("--patrol-attention", attention);
-  photo.toggleAttribute("data-wake-reflecting", trafficProgress >= .74);
   waterMotion.updateWakePace(trafficProgress, bowStrength, attention);
   paintBuoyPassage(trafficProgress * trafficDuration);
 
@@ -146,22 +139,7 @@ function paint(progress, trafficProgress) {
   gimbalHead.style.setProperty("--lens-center", `${50 + 19 * lensShift}%`);
   gimbalHead.style.setProperty("--lens-scale", String(1 - .36 * Math.abs(lensShift)));
   gimbalHead.style.setProperty("--lens-glint-x", `${36 - 23 * lensShift}%`);
-  const width = 4.3 - 2.05 * focus;
-  scene.style.setProperty("--patrol-beam-width", width);
-  beam.style.setProperty("--beam-shape", `polygon(${cameraX - .13}% ${gimbal.y}%, ${cameraX + .13}% ${gimbal.y}%,
-    ${targetX + width}% calc(${targetY}% + var(--patrol-aim-heave)),
-    ${targetX + width * .52}% calc(${targetY + 2.2}% + var(--patrol-aim-heave)),
-    ${targetX - width * .52}% calc(${targetY + 2.2}% + var(--patrol-aim-heave)),
-    ${targetX - width}% calc(${targetY}% + var(--patrol-aim-heave)))`);
-  beam.style.opacity = .56 * search + focus * (1 - .24 * following);
-  searchSpot.style.left = `${targetX}%`;
-  searchSpot.style.top = `${targetY + .65}%`;
-  searchSpot.style.opacity = .69 * search;
-  const frameSettled = smooth(progress, .60, .78);
-  const trackingDim = smooth(progress, .80, .99);
-  reticle.style.setProperty("--reticle-inset", `${-25 * (1 - frameSettled)}%`);
-  reticle.style.setProperty("--reticle-lock", smooth(progress, .755, .81));
-  reticle.style.opacity = smooth(progress, .565, .638) * (1 - .36 * trackingDim);
+
 }
 
 function suspendPatrol() {
@@ -203,7 +181,6 @@ function advancePatrol(timestamp) {
 
 function setHomeActivity() {
   const active = Boolean(visible && !document.hidden && !reduceMotion.matches);
-  harborScenes.setActive(active);
   quayActivity.setActive(active);
 }
 
@@ -239,7 +216,6 @@ async function play() {
   paint(0, 0);
   scene.hidden = false;
   scene.dataset.playing = "";
-  harborScenes.arrival();
   patrolElapsed = 0;
   if (!document.hidden) frame = requestAnimationFrame(advancePatrol);
 }

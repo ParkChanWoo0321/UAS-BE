@@ -30,11 +30,6 @@
     #547587 23%, #263e4c 41%, #101a22 68%);
 }
 
-.patrol-search-spot {
-  mask-image: repeating-linear-gradient(165deg, #000 0 2px, #0009 3px 4px, #000 7px);
-  translate: -50% calc(-50% + var(--patrol-aim-heave));
-}
-
 .patrol-airframe-shade {
   position: absolute;
   inset: 0;
@@ -101,11 +96,13 @@
 
 .patrol-vessel-travel-reflection {
   left: 58.6%;
-  top: 68.85%;
+  top: 68.38%;
   width: 10.1%;
-  height: 5.3%;
-  background: radial-gradient(ellipse 49% 41% at 51% 36%, #203d5482, #557c8c3b 62%, transparent 98%);
-  mask-image: repeating-linear-gradient(176deg, #000 0 1px, #0005 2px 4px, #000b 5px);
+  height: 4.7%;
+  background:
+    radial-gradient(ellipse 50% 23% at 51% 17%, #162d42a3, transparent),
+    radial-gradient(ellipse 47% 51% at 51% 36%, #3f5b7073, #68848d29 62%, transparent 98%);
+  mask-image: repeating-linear-gradient(176deg, #000 0 1px, #0008 2px 4px, #000b 5px);
   opacity: .55;
   mix-blend-mode: multiply;
 }
@@ -122,11 +119,6 @@
   28% { --patrol-bow-lift: -1; --patrol-bow-pitch: .46deg; }
   56% { --patrol-bow-lift: .47; --patrol-bow-pitch: -.18deg; }
   77% { --patrol-bow-lift: -.32; --patrol-bow-pitch: .15deg; }
-}
-
-@keyframes patrol-spot-swell {
-  0%, 100% { mask-position: 0 0; scale: 1 .95; }
-  48% { mask-position: 0 8px; scale: 1.08 .86; }
 }
 
 @keyframes patrol-rotor-shadows {
@@ -154,8 +146,8 @@
 }
 
 @keyframes patrol-hull-reflection {
-  from { translate: -.8% 0; scale: .96 .88; opacity: .52; }
-  to { translate: 2.3% 6%; scale: 1.07 1.16; opacity: .69; }
+  from { translate: -.8% 0; scale: .96 .91; opacity: .47; }
+  to { translate: 1.8% 4%; scale: 1.04 1.08; opacity: .59; }
 }
 
 @media (prefers-reduced-motion: no-preference) {
@@ -167,7 +159,6 @@
     translate: 0 var(--patrol-heave);
     rotate: var(--patrol-bow-pitch);
   }
-  body[data-view="home"] .patrol-search-spot { animation: patrol-spot-swell 1.7s ease-in-out infinite; }
   body[data-view="home"] .patrol-airframe::before { animation: patrol-rotor-shadows 460ms ease-in-out infinite; }
   body[data-view="home"] .patrol-water-bounce { animation: patrol-water-bounce 6s ease-in-out -1.2s infinite; }
   body[data-view="home"] .patrol-bow-spray { animation: patrol-bow-spray var(--bow-cycle); }

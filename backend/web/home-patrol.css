@@ -1,4 +1,4 @@
-.patrol-motion, .patrol-aircraft, .patrol-vessel, .patrol-vessel-body, .patrol-gimbal-beam, .patrol-aircraft-shadow {
+.patrol-motion, .patrol-aircraft, .patrol-vessel, .patrol-vessel-body, .patrol-aircraft-shadow {
   position: absolute;
   inset: 0;
 }
@@ -26,32 +26,9 @@
 }
 
 .patrol-water-motion[data-renderer="webgl"] canvas { display: block; }
-.patrol-water-motion[data-renderer="webgl"]::before,
-.patrol-water-motion[data-renderer="webgl"]::after,
 .patrol-water-motion[data-renderer="webgl"] .patrol-harbor-glint { display: none; }
-body:not([data-view="home"]) .patrol-backdrop :is(.patrol-gimbal-beam, .patrol-search-spot, .patrol-reticle),
 .patrol-photo:has(> .patrol-water-motion[data-renderer="webgl"])
   :is(.patrol-bow-wave, .patrol-wake, .patrol-reflection, .patrol-traffic-wake) { display: none; }
-
-.patrol-water-motion::before, .patrol-water-motion::after {
-  position: absolute;
-  inset: 0;
-  background: url("alt/patrol-city-port.webp") left bottom / 188% 118% no-repeat;
-  filter: saturate(1.18);
-  content: "";
-}
-
-.patrol-water-motion::before {
-  mask-image: linear-gradient(157deg, #000 19%, #000a 49%, transparent 87%);
-  opacity: .39;
-  animation: patrol-water-swell 13.5s ease-in-out -3.1s infinite;
-}
-
-.patrol-water-motion::after {
-  mask-image: linear-gradient(157deg, transparent 24%, #0009 56%, #000 92%);
-  opacity: .34;
-  animation: patrol-water-cross-swell 20.6s ease-in-out -6.2s infinite;
-}
 
 .patrol-harbor-glint {
   position: absolute;
@@ -64,28 +41,18 @@ body:not([data-view="home"]) .patrol-backdrop :is(.patrol-gimbal-beam, .patrol-s
 .patrol-harbor-glint::before {
   position: absolute;
   inset: 0;
-  background-color: #dec18e;
+  background: linear-gradient(transparent, #dec18e67 34%, transparent 54%, #a8cfda4a 79%, transparent) 0 0 / 100% 24px;
   mask-image: url("alt/patrol-city-port.webp");
   mask-size: 188% 118%;
   mask-position: left bottom;
   mask-repeat: no-repeat;
   mask-mode: luminance;
-  opacity: .23;
-  animation: patrol-water-swell 13.5s ease-in-out -3.1s infinite;
+  opacity: .29;
+  animation: patrol-water-glint 5.6s linear infinite;
   content: "";
 }
 
-@keyframes patrol-water-swell {
-  0%, 100% { transform: translate(-.75%, -.28%) scale(1.022); }
-  38% { transform: translate(.82%, .72%) scale(1.032); }
-  73% { transform: translate(-.52%, .43%) scale(1.024); }
-}
-
-@keyframes patrol-water-cross-swell {
-  0%, 100% { transform: translate(.6%, .3%) scale(1.021); }
-  43% { transform: translate(-.68%, -.75%) scale(1.028); }
-  76% { transform: translate(.54%, -.16%) scale(1.02); }
-}
+@keyframes patrol-water-glint { to { background-position: 0 24px; } }
 
 .patrol-quay {
   position: absolute;
@@ -220,65 +187,6 @@ body[data-view="home"] .patrol-quay { display: block; }
   body[data-view="home"] .patrol-aircraft-shadow::before { animation: patrol-shadow-swell 5.8s ease-in-out infinite; }
 }
 
-.patrol-gimbal-beam {
-  filter: blur(2px);
-  opacity: 0;
-}
-
-.patrol-gimbal-beam::before {
-  position: absolute;
-  inset: 0;
-  background: linear-gradient(180deg, transparent 34%, #c2ebff3b 40%, #8acfea21 52%, #a4e5fc32 66%, transparent 71%);
-  clip-path: var(--beam-shape);
-  content: "";
-}
-
-.patrol-search-spot {
-  position: absolute;
-  width: 9.2%;
-  height: 4%;
-  translate: -50% -50%;
-  rotate: -9deg;
-  border-radius: 50%;
-  background: radial-gradient(ellipse, #bcecff75 6%, #94cdf14a 37%, #8fbcdd16 58%, transparent 74%);
-  filter: blur(1.35px);
-  mix-blend-mode: screen;
-  opacity: 0;
-}
-
-.patrol-gimbal-head {
-  position: absolute;
-  left: 62.7%;
-  top: 41.78%;
-  width: .87%;
-  aspect-ratio: 1 / 1.04;
-  translate: -50% -50%;
-}
-
-.patrol-gimbal-head::before, .patrol-gimbal-head::after {
-  position: absolute;
-  content: "";
-}
-
-.patrol-gimbal-head::before {
-  inset: 6% 5% 4%;
-  border-radius: 46% 48% 54% 53%;
-  background: radial-gradient(ellipse at 36% 27%, #c8c5bc 4%, #a7a69e 29%, #737b7a 65%, #475257 91%);
-  box-shadow: 0 .4px 1px #0a162d8c;
-}
-
-.patrol-gimbal-head::after {
-  left: var(--lens-center, 50%);
-  top: 64%;
-  width: 58%;
-  aspect-ratio: 1;
-  translate: -50% -50%;
-  scale: var(--lens-scale, 1) 1;
-  border-radius: 50%;
-  background: radial-gradient(circle at 34% 28%, #afcad3 0 9%, #547587 23%, #263e4c 41%, #101a22 68%);
-  box-shadow: 0 0 0 .5px #31424b;
-}
-
 .patrol-navigation-light {
   position: absolute;
   left: var(--light-x);
@@ -329,9 +237,9 @@ body[data-view="home"] .patrol-quay { display: block; }
   inset: 0;
   display: none;
   --gull-near-height: max(calc(var(--header-height) + 53px), min(17cqh, 179px));
-  --gull-near-size: clamp(22px, 2.4cqw, 36px);
+  --gull-near-size: clamp(12px, 1.45cqw, 22px);
   --gull-near-cycle: 22s;
-  --gull-near-dip: 3.2%;
+  --gull-near-dip: 1.65%;
 }
 
 body[data-view="home"] .patrol-seabirds { display: block; }
@@ -348,13 +256,13 @@ body[data-view="home"] .patrol-seabirds { display: block; }
 .patrol-gull--far {
   --gull-start: 20%;
   --gull-height: max(calc(var(--header-height) + 29px), min(14cqh, 147px));
-  --gull-size: clamp(17px, 1.75cqw, 26px);
+  --gull-size: clamp(9px, 1.0cqw, 14px);
 }
 
 .patrol-gull--coastal {
   --gull-start: 23%;
   --gull-height: max(calc(var(--header-height) + 83px), min(20.4cqh, 204px));
-  --gull-size: clamp(19px, 2.05cqw, 31px);
+  --gull-size: clamp(10px, 1.17cqw, 17px);
   opacity: .87;
 }
 
@@ -364,13 +272,13 @@ body[data-view="home"] .patrol-seabirds { display: block; }
   top: var(--gull-height);
   width: var(--gull-size);
   aspect-ratio: 2.35;
-  filter: drop-shadow(0 1px 1px #112b40aa);
+  filter: blur(.25px);
 }
 
 .patrol-gull-shape::before {
   position: absolute;
   inset: 0;
-  background: linear-gradient(90deg, #637c8e, #cedce5 14%, #fff9e9 49%, #d5e1e7 81%, #657b8d);
+  background: linear-gradient(90deg, #687a85, #b6bcb9 17%, #d8d7c9 49%, #b9c2c2 81%, #6c7c86);
   clip-path: polygon(0 8%, 12% 17%, 29% 23%, 45% 52%, 49% 43%, 56% 40%, 61% 47%,
     73% 25%, 86% 23%, 100% 9%, 94% 28%, 83% 43%, 70% 50%, 57% 70%, 50% 89%,
     44% 83%, 47% 68%, 32% 51%, 17% 40%, 6% 32%);
@@ -399,9 +307,9 @@ body[data-view="home"] .patrol-seabirds { display: block; }
 }
 
 @keyframes patrol-gull-wingbeat {
-  0%, 38%, 100% { transform: rotate(-4deg) scaleY(.83); }
-  9%, 27% { transform: rotate(-8deg) scaleY(1.13); }
-  17%, 34% { transform: rotate(2deg) scaleY(.62); }
+  0%, 41%, 100% { transform: scaleY(.86); }
+  10%, 29% { transform: scaleY(1.06); }
+  20%, 39% { transform: scaleY(.67); }
 }
 
 @keyframes patrol-gull-bank {
@@ -445,10 +353,7 @@ body[data-view="home"] .patrol-seabirds { display: block; }
   position: absolute;
   inset: 0;
   visibility: hidden;
-  --dock-cycle: 20s linear -1.8s infinite;
 }
-
-body[data-view="home"] .patrol-dock-traffic { visibility: visible; }
 
 .patrol-dock-truck {
   position: absolute;
@@ -494,25 +399,6 @@ body[data-view="home"] .patrol-dock-traffic { visibility: visible; }
   background: #f29a7b;
   box-shadow: 0 0 2px #f77460;
   opacity: 0;
-}
-
-@keyframes patrol-dock-drive {
-  0% { translate: 0; opacity: 0; }
-  8%, 66% { opacity: 1; }
-  24% { translate: 5.1% -.20%; animation-timing-function: ease-out; }
-  38% { translate: 6.2% -.24%; animation-timing-function: ease-in; }
-  52% { translate: 7.8% -.31%; }
-  76%, 100% { translate: 13% -.52%; opacity: 0; }
-}
-
-@keyframes patrol-dock-brake {
-  0%, 23%, 37%, 100% { opacity: 0; }
-  26%, 33% { opacity: .94; }
-}
-
-@media (prefers-reduced-motion: no-preference) {
-  .patrol-dock-traffic { animation: patrol-dock-drive var(--dock-cycle); }
-  .patrol-dock-brake { animation: patrol-dock-brake var(--dock-cycle); }
 }
 
 .patrol-cruise-propeller {
@@ -821,10 +707,13 @@ body[data-view="home"] .patrol-dock-traffic { visibility: visible; }
 .patrol-hull {
   transform-origin: 63.3% 67.1%;
   rotate: var(--vessel-roll, 0deg);
+  filter: saturate(.79) brightness(.93) contrast(.93) blur(.28px);
+  mask-image: linear-gradient(to bottom, #000 68.5%, #000b 69.25%, transparent 69.7%);
 }
 
 .patrol-motion[data-playing] .patrol-hull {
-  filter: blur(var(--vessel-focus-blur, 0px)) contrast(var(--vessel-focus-contrast, 1));
+  filter: saturate(.79) brightness(.93) contrast(calc(.93 * var(--vessel-focus-contrast, 1)))
+    blur(calc(.28px + var(--vessel-focus-blur, 0px)));
 }
 
 .patrol-airframe::after {
@@ -834,6 +723,14 @@ body[data-view="home"] .patrol-dock-traffic { visibility: visible; }
     radial-gradient(ellipse .90% .53% at 76.91% 39.18%, #f49e8a6b, transparent);
   mix-blend-mode: screen;
   opacity: .31;
+  content: "";
+}
+
+/* Keep the hull opaque above the waterline and tint its lower edge with reflected water. */
+.patrol-hull::before, .patrol-traffic-hull::before {
+  position: absolute;
+  inset: 0;
+  background: var(--water-bounce, linear-gradient(transparent 65.9%, #4664803b 67.7%, #2f4d6897 69.3%));
   content: "";
 }
 
@@ -893,65 +790,41 @@ body[data-view="home"] .patrol-dock-traffic { visibility: visible; }
   .patrol-motion[data-playing] .patrol-bow-wave::after { animation: patrol-bow-ripple 910ms ease-in-out -.4s infinite alternate; }
 }
 
-.patrol-reticle {
-  position: absolute;
-  left: 57.5%;
-  top: 59.1%;
-  width: 11.7%;
-  height: 10.9%;
-  opacity: 0;
-}
-
-.patrol-reticle::before {
-  --corner-color: #dff5fff0;
-  position: absolute;
-  inset: var(--reticle-inset, 0%);
-  background:
-    linear-gradient(var(--corner-color), var(--corner-color)) left top / 13% 1px,
-    linear-gradient(var(--corner-color), var(--corner-color)) left top / 1px 18%,
-    linear-gradient(var(--corner-color), var(--corner-color)) right top / 13% 1px,
-    linear-gradient(var(--corner-color), var(--corner-color)) right top / 1px 18%,
-    linear-gradient(var(--corner-color), var(--corner-color)) left bottom / 13% 1px,
-    linear-gradient(var(--corner-color), var(--corner-color)) left bottom / 1px 18%,
-    linear-gradient(var(--corner-color), var(--corner-color)) right bottom / 13% 1px,
-    linear-gradient(var(--corner-color), var(--corner-color)) right bottom / 1px 18%;
-  background-repeat: no-repeat;
-  filter: drop-shadow(0 0 2px #8cd3f273);
-  content: "";
-}
-
-.patrol-reticle::after {
-  position: absolute;
-  top: 6px;
-  right: 6px;
-  width: 5px;
-  height: 5px;
-  border-radius: 50%;
-  background: #ffac9a;
-  box-shadow: 0 0 5px #ff9b8666;
-  opacity: var(--reticle-lock, 0);
-  content: "";
-}
-
 .patrol-traffic {
   position: absolute;
 }
 
 .patrol-traffic-trawler {
   --boat-photo: url("alt/patrol-city-port.webp");
+  --water-bounce: linear-gradient(#6e8ba02e 60%, #55708438 64%, #344f6994 68.6%);
   inset: -31% auto auto calc(28cqw - 3.5%);
   width: 82.8%;
   aspect-ratio: 3 / 2;
-  filter: saturate(.73) brightness(.91) blur(.23px);
+  filter: saturate(.64) brightness(.88) contrast(.90) blur(.38px);
 }
 
 .patrol-traffic-coastal {
   --boat-photo: url("coastline/shorelight-archive.webp");
+  --water-bounce: linear-gradient(168deg, transparent 55%, #47678142 70%, #2e4d6793 81%);
   inset: 78.6% auto auto 33.8%;
   width: 16.2%;
   aspect-ratio: 1983 / 793;
   scale: -1 1;
-  filter: saturate(.74) brightness(.94);
+}
+
+.patrol-traffic::before {
+  position: absolute;
+  background:
+    radial-gradient(ellipse 43% 13% at 49% 71%, #a5bbc132, transparent),
+    radial-gradient(ellipse at 50% 42%, #182e428c, #39576a42 42%, transparent 72%);
+  mask-image: repeating-linear-gradient(176deg, #000c 0 1px, #0006 2px, #000 4px);
+  content: "";
+}
+
+.patrol-traffic-trawler::before { inset: 67.25% 29.2% 29.2% 58.8%; }
+.patrol-traffic-coastal::before {
+  inset: 70.5% 13% 18.5% 29%;
+  rotate: -9deg;
 }
 
 .patrol-traffic-hull, .patrol-traffic-wake {
@@ -961,6 +834,7 @@ body[data-view="home"] .patrol-dock-traffic { visibility: visible; }
 }
 
 .patrol-traffic-trawler .patrol-traffic-hull {
+  mask-image: linear-gradient(to bottom, #000 67.95%, #000b 68.6%, transparent 69.1%);
   clip-path: polygon(
     58.40% 65.04%, 59.05% 64.55%, 60.74% 64.65%, 61.39% 64.55%, 61.52% 63.48%,
     61.78% 63.18%, 62.37% 62.89%, 62.57% 62.40%, 62.89% 62.40%, 62.83% 62.89%,
@@ -992,7 +866,8 @@ body[data-view="home"] .patrol-dock-traffic { visibility: visible; }
 }
 
 .patrol-traffic-coastal .patrol-traffic-hull {
-  filter: brightness(1.15);
+  filter: saturate(.66) brightness(.81) contrast(.86) blur(.37px);
+  mask-image: linear-gradient(to bottom, #000 76%, #000b 80.6%, transparent 82.5%);
   clip-path: polygon(
     27.2% 53.5%, 28.0% 53.0%, 28.0% 50.8%, 28.8% 50.8%, 29.0% 52.2%,
     29.9% 51.2%, 31.5% 49.7%, 31.4% 43.1%, 31.7% 41.7%, 32.4% 41.5%,
@@ -1024,7 +899,7 @@ body[data-view="home"] .patrol-dock-traffic { visibility: visible; }
 }
 
 .patrol-traffic-coastal .patrol-traffic-wake {
-  opacity: .72;
+  opacity: .46;
   clip-path: polygon(0 66%, 20% 60%, 37% 67%, 60% 73%, 83% 65%, 94% 53%, 94% 72%, 76% 86%, 55% 94%, 20% 100%, 0 100%);
   mask-image: radial-gradient(ellipse 64% 29% at 40% 75%, #000b 18%, #0008 48%, transparent 100%),
     linear-gradient(90deg, transparent, #000 33%);
@@ -1046,11 +921,6 @@ body[data-view="home"] .patrol-dock-traffic { visibility: visible; }
   77% { translate: 0 calc(-.32 * var(--hull-heave)); rotate: .15deg; }
 }
 
-@keyframes patrol-reticle-release {
-  from { opacity: .64; }
-  to { opacity: 0; }
-}
-
 @media (prefers-reduced-motion: no-preference) {
   .patrol-water-motion { display: block; }
 
@@ -1061,10 +931,6 @@ body[data-view="home"] .patrol-dock-traffic { visibility: visible; }
   }
 
   body[data-view="home"] .patrol-airframe::after { animation: patrol-navigation-glow 3.8s ease-in-out infinite; }
-  body[data-view="home"] .patrol-motion:not([data-playing], [hidden]) .patrol-reticle {
-    animation: patrol-reticle-release 1.5s ease-out .24s both;
-  }
-
   body[data-view="home"] .patrol-traffic-trawler .patrol-traffic-hull {
     --hull-heave: clamp(1.3px, .23cqh, 2.7px);
     animation: patrol-hull-heave 6.8s ease-in-out -2.8s infinite;

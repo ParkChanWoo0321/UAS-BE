@@ -1,6 +1,6 @@
-// The crossing is at 22% of the existing truck route, in the open lane between the containers.
-const outbound = { entry: 0, stop: 13.2, exit: 100, footStart: 14, curb: 32, footEnd: 96 };
-const inbound = { entry: 100, stop: 31.4, exit: 0, footStart: 96, curb: 87, footEnd: 14 };
+// The worker crosses the paved lane between the parked vehicles while the truck waits upstream.
+const outbound = { entry: 0, stop: 13.2, exit: 100, footStart: 0, curb: 32, footEnd: 100 };
+const inbound = { entry: 100, stop: 31.4, exit: 0, footStart: 100, curb: 87, footEnd: 0 };
 const accelerate = "cubic-bezier(.333333,0,.666667,.333333)";
 const brake = "cubic-bezier(.333333,.666667,.666667,1)";
 

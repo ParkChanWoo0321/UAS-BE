@@ -92,18 +92,6 @@ body[data-view="home"] .patrol-weather { display: block; }
   mix-blend-mode: soft-light;
 }
 
-.patrol-skim-ripple {
-  position: absolute;
-  left: calc(51.5% + var(--gull-near-size) / 2);
-  top: calc(var(--gull-near-height) + var(--gull-near-dip) + 5px);
-  width: clamp(10px, 1.9cqw, 28px);
-  aspect-ratio: 3.7;
-  translate: -50% -50%;
-  border: 1px solid #d1e4e575;
-  border-radius: 50%;
-  opacity: 0;
-}
-
 .patrol-trawler-radar {
   position: absolute;
   top: 62.36%;
@@ -188,15 +176,9 @@ body[data-view="home"] .patrol-weather { display: block; }
   39%, 43% { opacity: .31; }
 }
 
-@keyframes patrol-gull-water-contact {
-  0%, 39%, 51%, 100% { opacity: 0; scale: .13 .29; }
-  41% { opacity: .47; }
-  50% { opacity: 0; scale: 1.7 1.32; }
-}
-
 @keyframes patrol-trawler-perspective {
-  0% { scale: 1.023; filter: saturate(.78) brightness(.96) blur(.1px); }
-  100% { scale: 1; filter: saturate(.73) brightness(.91) blur(.23px); }
+  from { scale: 1.023; }
+  to { scale: 1; }
 }
 
 @keyframes patrol-radar-sweep {
@@ -226,7 +208,6 @@ body[data-view="home"] .patrol-weather { display: block; }
   .patrol-seabirds > .patrol-gull--near::after {
     animation: patrol-gull-near-shadow var(--gull-near-cycle) linear infinite;
   }
-  .patrol-skim-ripple { animation: patrol-gull-water-contact var(--gull-near-cycle) ease-out infinite; }
   .patrol-backdrop:not([data-photo-ready]) .patrol-gull::after { animation-play-state: paused; }
 
   body[data-view="home"] .patrol-photo:has(.patrol-motion[data-playing]) .patrol-traffic-trawler {

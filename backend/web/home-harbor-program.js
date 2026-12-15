@@ -24,6 +24,25 @@ function alternate(...groups) {
     groups.map(scenes => scenes[index]).filter(Boolean)).flat();
 }
 
+// These episodes draw extra boats on the canvas for their duration.
+const temporaryVesselScenes = new Set([
+  'research-sub', 'boat-outriggers', 'boat-hook', 'fireboat-spray', 'raft-check',
+  'dredge-drain', 'pedal-paddlewheel', 'lift-footbridge', 'mooring-sleeve', 'hydrofoil-lift',
+  'sinking-dock', 'ferry-passage', 'kayak-roll', 'fishing-light', 'side-platform', 'satellite-dish',
+  'pilot-match', 'workboat-turn', 'supply-handoff', 'berth-roller', 'tandem-kayak',
+  'low-stern', 'swap-tow-eye', 'silt-trail', 'harbor-alternates', 'divergent-boats',
+  'rig-oars', 'foam-in-shade',
+  'wake-ride', 'catamaran', 'yacht-balance', 'raise-anchor', 'retrieve-bucket',
+  'ferry-passengers', 'list-barge', 'cross-current', 'circle-wake', 'spud-barge',
+  'inflate-dinghy', 'unfurl-jib', 'green-water', 'stand-on-board', 'tilt-motor',
+  'meeting-boats', 'casting-off', 'passing-ferry', 'rowing-skiff', 'anchor-swing',
+  'starting-exhaust', 'lowering-sail', 'planing-boat', 'harbor-signal',
+  'berthing-wash', 'towing-barge', 'tacking-yacht', 'mist-ship', 'cleaning-boat',
+  'dock-wave', 'from-pier-shade', 'behind-breakwater', 'ship-takes-rain', 'horizon-running-lights',
+  'boat-launch', 'lift-boat', 'rotating-cradle', 'hull-template',
+]);
+const sceneEnabled = scene => !temporaryVesselScenes.has(scene.id);
+
 const observations = observationEpisodes.filter(scene => !scene.trigger && (!scene.condition || scene.ready));
 const weather = observationEpisodes.filter(scene => scene.condition && !scene.ready);
 const newScenes = [...marineScenes, ...streetsideScenes, ...shorelifeScenes, ...perspectiveScenes];
@@ -35,8 +54,9 @@ const lanes = [
   { scenes: cues.filter(s => !s.ready), first: 2.6, gap: 1.4 },
   { scenes: cues.filter(s => s.ready), first: .55, gap: .65 },
   { scenes: alternate(newScenes.filter(scene => scene.condition), atmosphereScenes.filter(scene => scene.condition), weather, weatherScenes), first: 8, gap: 2.2 },
-];
-const arrivals = [...seaScenes, ...observationEpisodes, ...perspectiveScenes].filter(s => s.trigger === 'arrival');
+].map(lane => ({ ...lane, scenes: lane.scenes.filter(sceneEnabled) }));
+const arrivals = [...seaScenes, ...observationEpisodes, ...perspectiveScenes]
+  .filter(scene => scene.trigger === 'arrival' && sceneEnabled(scene));
 const weatherAllows = {
   rain: env => env.rain > .23,
   afterRain: env => env.afterRain,

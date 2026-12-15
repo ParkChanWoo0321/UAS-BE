@@ -4,16 +4,16 @@ const groundPitch = .62;
 const heightPitch = Math.sqrt(1 - groundPitch ** 2);
 const units = 15;
 const headings = 72;
-const cityPaint = [[178, 173, 158], [137, 147, 148], [192, 188, 178]];
+const cityPaint = [[160, 157, 148], [132, 141, 143], [177, 176, 166]];
 
 const vehicleTypes = {
   car: { length: 4.1, width: 1.72, belt: .83, roof: 1.41, bevel: .29, paint: [111, 137, 148],
     cabin: [-1.23, .8, -.94, .31], glass: [.13, .88] },
-  van: { length: 4.65, width: 1.82, belt: 1.08, roof: 1.9, bevel: .14, paint: [211, 203, 184],
+  van: { length: 4.65, width: 1.82, belt: 1.08, roof: 1.9, bevel: .14, paint: [194, 189, 173],
     cabin: [-1.91, 1.6, -1.82, .93], glass: [.57, .89] },
-  truck: { length: 4.8, width: 1.9, belt: .91, roof: 1.67, bevel: .16, paint: [183, 172, 149],
+  truck: { length: 4.8, width: 1.9, belt: .91, roof: 1.67, bevel: .16, paint: [168, 164, 152],
     cabin: [-.3, 1.66, -.22, 1.09], glass: [.48, .9] },
-  tug: { length: 2.7, width: 1.36, belt: .65, roof: 1.22, bevel: .11, paint: [164, 133, 86],
+  tug: { length: 2.7, width: 1.36, belt: .65, roof: 1.22, bevel: .11, paint: [145, 125, 95],
     cabin: [-.19, 1.11, -.13, .7], glass: [.42, .91] },
 };
 
@@ -50,7 +50,7 @@ function wheel(faces, x, y, radius, side, rubber) {
   }
   const hub = ring(y + .012 * side, radius * .47);
   faces.push({ points: side > 0 ? outer.reverse() : outer, color: rubber });
-  faces.push({ points: side > 0 ? hub.reverse() : hub, color: [115, 119, 116] });
+  faces.push({ points: side > 0 ? hub.reverse() : hub, color: [97, 102, 101] });
   if (x > 0) {
     const pivot = [x, y - .09 * side];
     for (let i = firstFace; i < faces.length; i++) faces[i].steeringPivot = pivot;
@@ -191,7 +191,7 @@ function buildModel(kind, widthRatio, finish) {
       const y = width * index;
       const points = [[x, y - .115, belt * .73], [x, y + .115, belt * .73],
         [x, y + .115, belt * .91], [x, y - .115, belt * .91]];
-      faces.push({ points: end > 0 ? points : points.reverse(), color: end > 0 ? [196, 198, 182] : [137, 80, 72] });
+      faces.push({ points: end > 0 ? points : points.reverse(), color: end > 0 ? [171, 175, 165] : [121, 83, 76] });
     }
   }
   // A body origin on the wheel plane keeps the vertical axis upright at every road heading.
@@ -252,6 +252,7 @@ function pavementLight() {
   const rows = 512;
   let sunlight;
   let quayLight;
+  let pavement;
   image.decode().then(() => {
     const tile = document.createElement("canvas");
     tile.width = columns;
@@ -260,6 +261,7 @@ function pavementLight() {
     if (!ctx) return;
     ctx.drawImage(image, 0, 0, columns * 2, image.naturalHeight, 0, 0, columns, rows);
     const { data } = ctx.getImageData(0, 0, columns, rows);
+    pavement = data;
     sunlight = new Float32Array(columns * rows);
     for (let i = 0; i < sunlight.length; i++) {
       const r = data[i * 4], g = data[i * 4 + 1], b = data[i * 4 + 2];
@@ -281,18 +283,36 @@ function pavementLight() {
     }
   }).catch(() => {});
 
-  return (u, v, quay = false) => {
+  const columnAt = u => Math.max(0, Math.min(columns - 1.001, u * 1536 / (1.88 * 2) - .5));
+  const rowAt = v => Math.max(0, Math.min(rows - 1.001, (v + .18) * rows / 1.18 - .5));
+
+  function lightAt(u, v, quay = false) {
     const field = quay ? quayLight : sunlight;
     if (!field) return .65;
-    const x = Math.max(0, Math.min(columns - 1.001, u * 1536 / (1.88 * 2) - .5));
-    const y = Math.max(0, Math.min(rows - 1.001, (v + .18) * rows / 1.18 - .5));
+    const x = columnAt(u), y = rowAt(v);
     const col = Math.floor(x), row = Math.floor(y);
     const i = row * columns + col;
     const fx = x - col, fy = y - row;
     const upper = field[i] * (1 - fx) + field[i + 1] * fx;
     const lower = field[i + columns] * (1 - fx) + field[i + columns + 1] * fx;
     return upper * (1 - fy) + lower * fy;
-  };
+  }
+
+  function reflectedColor(u, v) {
+    if (!pavement) return [0, 0, 0];
+    const x = Math.max(2, Math.min(columns - 3, Math.round(columnAt(u))));
+    const y = Math.max(2, Math.min(rows - 3, Math.round(rowAt(v))));
+    const center = 4 * (y * columns + x);
+    const upper = center - 8 * columns, lower = center + 8 * columns;
+    const [r, g, b] = [0, 1, 2].map(channel => (2 * pavement[center + channel] +
+      pavement[center - 8 + channel] + pavement[center + 8 + channel] +
+      pavement[upper + channel] + pavement[lower + channel]) / 6);
+    // Carry the pavement's color into the paint without copying its brightness or texture.
+    const neutral = .21 * r + .72 * g + .07 * b;
+    return [r, g, b].map(channel => Math.round(Math.max(-9, Math.min(9, (channel - neutral) * .32))));
+  }
+
+  return { lightAt, reflectedColor };
 }
 
 // Outline of the vehicle after its wheels, body and roof have been projected onto the road.
@@ -339,16 +359,16 @@ function renderHeading(kind, heading, widthRatio, finish, steering = 0) {
     ctx.translate(x, y);
     ctx.scale(rx, ry);
     const shade = ctx.createRadialGradient(0, 0, 0, 0, 0, 1);
-    shade.addColorStop(0, `rgba(22, 26, 30, ${opacity})`);
-    shade.addColorStop(.58, `rgba(22, 26, 30, ${opacity * .85})`);
-    shade.addColorStop(1, "rgba(22, 26, 30, 0)");
+    shade.addColorStop(0, `rgba(39, 44, 48, ${opacity})`);
+    shade.addColorStop(.48, `rgba(39, 44, 48, ${opacity * .56})`);
+    shade.addColorStop(1, "rgba(39, 44, 48, 0)");
     ctx.fillStyle = shade;
     ctx.fillRect(-1, -1, 2, 2);
     ctx.restore();
   }
 
-  groundShade([0, 0], model.length * .55, model.width * .66, .49);
-  for (const point of model.contact) groundShade(point, model.radius * .82, .19, .77);
+  groundShade([0, 0], model.length * .53, model.width * .63, .38);
+  for (const point of model.contact) groundShade(point, model.radius * .82, .19, .66);
 
   // A single joined shadow extends from the tyre contacts towards the right of the photo.
   // The higher points on the vehicle project further from the wheels.
@@ -362,9 +382,9 @@ function renderHeading(kind, heading, widthRatio, finish, steering = 0) {
   }));
   const outerX = Math.max(...outline.map(p => p[0]));
   const falloff = shade.createLinearGradient(outerX - units * .72, 0, outerX + 1, 0);
-  falloff.addColorStop(0, "rgba(26, 31, 37, .88)");
-  falloff.addColorStop(1, "rgba(26, 31, 37, .49)");
-  shade.filter = "blur(1.3px)";
+  falloff.addColorStop(0, "rgba(40, 47, 51, .76)");
+  falloff.addColorStop(1, "rgba(40, 47, 51, .32)");
+  shade.filter = "blur(1.8px)";
   shade.fillStyle = falloff;
   shade.beginPath();
   shade.moveTo(...outline[0]);
@@ -385,7 +405,7 @@ function renderHeading(kind, heading, widthRatio, finish, steering = 0) {
     const scale = Math.hypot(...normal);
     const sunlight = city ? (-.49 * normal[0] - .19 * normal[1] + .85 * normal[2]) / scale :
       (-.63 * normal[0] - .28 * normal[1] + .73 * normal[2]) / scale;
-    const luminance = city ? .77 + .23 * Math.max(0, sunlight) : .66 + .42 * Math.max(0, sunlight);
+    const luminance = city ? .81 + .17 * Math.max(0, sunlight) : .76 + .25 * Math.max(0, sunlight);
     const depth = coordinates.reduce((sum, [, y, z]) => sum + y * heightPitch + z * groundPitch, 0) / coordinates.length;
     const projected = coordinates.map(camera);
     const surface = (base, polygon) => {
@@ -395,8 +415,8 @@ function renderHeading(kind, heading, widthRatio, finish, steering = 0) {
       const ys = polygon.map(point => point[1]);
       const fill = ctx.createLinearGradient(0, Math.min(...ys), 0, Math.max(...ys) + .1);
       // Sky reflected in the glass, warm diffuse paint, and a shaded lower sill.
-      fill.addColorStop(0, tint(glass ? 1.15 : 1.035, glass ? 6 : 0));
-      fill.addColorStop(1, tint(glass ? .91 : normal[2] / scale > .95 ? .975 : .92));
+      fill.addColorStop(0, tint(glass ? 1.09 : 1.015, glass ? 3 : 0));
+      fill.addColorStop(1, tint(glass ? .94 : normal[2] / scale > .95 ? .98 : .94));
       return fill;
     };
     const layers = [{ points: projected, color: surface(color, projected) }];
@@ -476,7 +496,7 @@ function quayPose(actor, groundX, groundY, vertical, sceneScale, tangentYaw) {
 
 export function createTrafficModels(photo) {
   const actors = new Map();
-  const lightAt = pavementLight();
+  const { lightAt, reflectedColor } = pavementLight();
   let frame = 0;
   let lastFrame = 0;
   let cityCars = 0;
@@ -501,11 +521,11 @@ export function createTrafficModels(photo) {
     actors.set(route, { route, carrier, tangent, canvas, kind, finish, widthRatio, referenceRow, ctx, previous, next });
   }
 
-  function shadeTint(light) {
+  function shadeTint(light, [r, g, b]) {
     const sun = Math.max(0, Math.min(1, light));
     // Open shade picks up cool skylight; sunlit paint catches a little warm reflected light.
     const cool = 1 - sun;
-    return `rgba(${Math.round(190 - 154 * cool)}, ${Math.round(162 - 112 * cool)}, ${Math.round(124 - 54 * cool)}, ${.055 + .59 * cool * cool})`;
+    return `rgba(${Math.round(152 - 91 * cool + 3 * r)}, ${Math.round(142 - 71 * cool + 3 * g)}, ${Math.round(126 - 41 * cool + 3 * b)}, ${.14 + .39 * cool * cool})`;
   }
 
   const quayPixels = new WeakMap();
@@ -517,9 +537,11 @@ export function createTrafficModels(photo) {
     const spanX = Math.round(actor.canvasBox.width / bounds.width * 65536) / 65536;
     const spanY = Math.round(actor.canvasBox.height / bounds.height * 65536) / 65536;
     const exposure = lightAt(x, y, true);
+    const [r, g, b] = reflectedColor(x, y);
+    const tint = `${r}/${g}/${b}`;
     if (actor.heading === heading && actor.drawnSteering === actor.steering && actor.lightX === x &&
-        actor.lightY === y && actor.spanX === spanX && actor.spanY === spanY && actor.exposure === exposure) return;
-    Object.assign(actor, { heading, drawnSteering: actor.steering, lightX: x, lightY: y, spanX, spanY, exposure });
+        actor.lightY === y && actor.spanX === spanX && actor.spanY === spanY && actor.exposure === exposure && actor.tint === tint) return;
+    Object.assign(actor, { heading, drawnSteering: actor.steering, lightX: x, lightY: y, spanX, spanY, exposure, tint });
 
     const sprite = renderHeading(actor.kind, heading, actor.widthRatio, actor.finish, actor.steering);
     let pixels = quayPixels.get(sprite);
@@ -546,13 +568,13 @@ export function createTrafficModels(photo) {
           groundY + height * units * (heightPitch + .38 * groundPitch) * stepY, true);
         const cover = body[i + 3] / 255;
         // Only sunlit pavement receives a cast shadow. Contact shading is already in the body layer.
-        const shadow = cast[i + 3] / 255 * .58 * lightAt(groundX, groundY, true) * (1 - cover);
+        const shadow = cast[i + 3] / 255 * .48 * lightAt(groundX, groundY, true) * (1 - cover);
         const alpha = cover + shadow;
         if (alpha > 0) {
           // Keep the contrasts of tyres, glass and body panels within the cool ambient light.
-          frame.data[i] = (body[i] * (.57 + .46 * sun) * cover + cast[i] * shadow) / alpha;
-          frame.data[i + 1] = (body[i + 1] * (.65 + .36 * sun) * cover + cast[i + 1] * shadow) / alpha;
-          frame.data[i + 2] = (body[i + 2] * (.78 + .20 * sun) * cover + cast[i + 2] * shadow) / alpha;
+          frame.data[i] = ((body[i] * (.66 + .31 * sun) + r) * cover + cast[i] * shadow) / alpha;
+          frame.data[i + 1] = ((body[i + 1] * (.71 + .27 * sun) + g) * cover + cast[i + 1] * shadow) / alpha;
+          frame.data[i + 2] = ((body[i + 2] * (.78 + .19 * sun) + b) * cover + cast[i + 2] * shadow) / alpha;
         }
         frame.data[i + 3] = 255 * alpha;
       }
@@ -573,8 +595,10 @@ export function createTrafficModels(photo) {
     const sun = Math.round((left + right + top + bottom + 2 * lightAt(x, y)) / 6 * 48) / 48;
     const dx = Math.round((right - left) * 24) / 24;
     const dy = Math.round((bottom - top) * 24) / 24;
-    if (heading === actor.heading && sun === actor.sun && dx === actor.dx && dy === actor.dy) return;
-    Object.assign(actor, { heading, sun, dx, dy });
+    const color = reflectedColor(x, y);
+    const tint = color.join("/");
+    if (heading === actor.heading && sun === actor.sun && dx === actor.dx && dy === actor.dy && tint === actor.tint) return;
+    Object.assign(actor, { heading, sun, dx, dy, tint });
     const { ctx } = actor;
     const sprite = renderHeading(actor.kind, heading, actor.widthRatio, actor.finish);
     ctx.clearRect(0, 0, frameSize, frameSize);
@@ -587,15 +611,15 @@ export function createTrafficModels(photo) {
       const [cx, cy] = groundOrigin;
       const gradient = ctx.createLinearGradient(cx - dx * radius, cy - dy * radius,
         cx + dx * radius, cy + dy * radius);
-      gradient.addColorStop(0, shadeTint(sun - span / 2));
-      gradient.addColorStop(1, shadeTint(sun + span / 2));
+      gradient.addColorStop(0, shadeTint(sun - span / 2, color));
+      gradient.addColorStop(1, shadeTint(sun + span / 2, color));
       ctx.fillStyle = gradient;
     } else {
-      ctx.fillStyle = shadeTint(sun);
+      ctx.fillStyle = shadeTint(sun, color);
     }
     ctx.fillRect(0, 0, frameSize, frameSize);
     ctx.globalCompositeOperation = "destination-over";
-    ctx.globalAlpha = .15 + .44 * sun;
+    ctx.globalAlpha = .11 + .37 * sun;
     ctx.drawImage(sprite.cast, 0, 0);
     ctx.globalAlpha = 1;
     ctx.globalCompositeOperation = "source-over";

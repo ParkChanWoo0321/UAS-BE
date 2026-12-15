@@ -140,16 +140,23 @@ export function vehicle(ctx, x, y, heading, kind, options = {}) {
 
 export function person(ctx,x,y,options={}) {
   const size=options.size??1, face=options.face??1, stride=options.walk??0;
-  const coat=options.coat??'#a48b61', arm=options.arm??0;
-  ctx.save(); ctx.translate(x,y); ctx.scale(size*face,size);
-  oval(ctx,face*.95,.27,2.05,.67,'#343c3855',face*.14);
-  stroke(ctx,[[-.55,-2.3],[-.65+stride*.62,-1.05],[-.7+stride,0]],'#596064',.8);
-  stroke(ctx,[[.55,-2.35],[.67-stride*.58,-1.06],[.7-stride,.03]],'#404b4e',.83);
+  const coat=options.coat??'#958671', arm=options.arm??0;
+  ctx.save(); ctx.translate(x,y); ctx.scale(size,size);
+  const shade=ctx.createRadialGradient(.55,.22,0,.55,.22,2.2);
+  shade.addColorStop(0,'#343d3e70');
+  shade.addColorStop(1,'#343d3e00');
+  oval(ctx,.78,.29,2.25,.63,shade,.14);
+  ctx.scale(face,1);
+  const backFoot=-.7+stride, frontFoot=.7-stride;
+  oval(ctx,backFoot,.02,.42,.19,'#38414574');
+  oval(ctx,frontFoot,.05,.43,.19,'#38414574');
+  stroke(ctx,[[-.55,-2.3],[-.65+stride*.62,-1.05],[backFoot,0]],'#5a6263',.74);
+  stroke(ctx,[[.55,-2.35],[.67-stride*.58,-1.06],[frontFoot,.03]],'#4b5557',.78);
   polygon(ctx,[[-1.03,-4.9],[.37,-5.1],[1,-4.65],[.75,-2.35],[-.72,-2.25]],coat);
   stroke(ctx,[[-.86,-4.45],[-1.13,-3.65],[-1.14-stride*.35,-3.15]],'#726f5c',.55);
   stroke(ctx,[[.75,-4.52],[1.05+arm*.76,-3.83-arm*.93],[1.32+arm*1.02,-3.3-arm*2.8]],coat,.62);
-  oval(ctx,.03,-5.62,.83,1.04,'#ae9680');
-  oval(ctx,.05,-6.12,.92,.48,options.hat??'#b8b5a1');
+  oval(ctx,.03,-5.62,.83,1.04,'#a18c79');
+  oval(ctx,.05,-6.12,.89,.45,options.hat??'#a8a596');
   ctx.restore();
 }
 

@@ -1,7 +1,7 @@
 import { clearHomeCta, installConnectionDetails, markHomeCta, observeHomeCtaLoading } from "./home-episode-ui.js?v=recent-text";
 import { loadTargetFromRun, revealHomeMapOrigin } from "./app.js?v=recent-text";
 import { setHomeOverviewVisible } from "./home-overview.js?v=recent-card";
-import { setHomePatrolVisible } from "./home-patrol.js?v=quay-observations-2";
+import { setHomePatrolVisible } from "./home-patrol.js?v=paved-lanes";
 import { pulseRecentArrow } from "./home-feedback.js?v=harbor-finish";
 
 const projectName = "Maritime Surveillance UAS";
@@ -23,10 +23,7 @@ const tabs = [...new Set(Object.values(routes).map(([, tab]) => tab))];
 const byId = (id) => document.getElementById(id);
 const missionNavigation = byId("mission-navigation");
 const homeRecent = byId("home-recent");
-const homeScene = document.querySelector(".patrol-photo");
-const homeBackdrop = homeScene.parentElement;
 const allowMotion = matchMedia("(prefers-reduced-motion: no-preference)");
-const finePointer = matchMedia("(pointer: fine)");
 let loadTraining;
 let training;
 let loadCaptures;
@@ -38,9 +35,6 @@ let recentDestination;
 let routePendingTimer;
 let pendingRouteTab;
 let pendingRouteLoad;
-let resizeAnimation;
-let sceneWidth = homeBackdrop.clientWidth;
-let sceneHeight = homeBackdrop.clientHeight;
 
 function clearRouteProgress() {
   clearTimeout(routePendingTimer);
@@ -57,25 +51,6 @@ function observeRouteProgress(tab, load) {
     if (pendingRouteLoad === load) clearRouteProgress();
   };
   load.then(settled, settled);
-}
-
-function easeSceneResize() {
-  const width = homeBackdrop.clientWidth;
-  const height = homeBackdrop.clientHeight;
-  const change = Math.max(Math.abs(width - sceneWidth), Math.abs(height - sceneHeight));
-  sceneWidth = width;
-  sceneHeight = height;
-  if (document.body.dataset.view !== "home" || !allowMotion.matches || change < 3) return;
-  resizeAnimation?.cancel();
-  const extra = Math.min(.034, change / Math.max(width, height));
-  resizeAnimation = homeScene.animate([
-    { transform: `scale(${1 + extra})` }, { transform: "scale(1)" },
-  ], { duration: 230, easing: "ease-out", composite: "add" });
-}
-
-function resetParallax() {
-  homeScene.style.removeProperty("--home-pointer-x");
-  homeScene.style.removeProperty("--home-pointer-y");
 }
 
 async function afterRouteDispatch(loader, ready) {
@@ -124,7 +99,6 @@ function navigate() {
   setHomeOverviewVisible(view === "home");
   document.title = route === "home" ? projectName : `${title} · ${projectName}`;
   setHomePatrolVisible(view === "home");
-  if (view !== "home") resetParallax();
   if (fromHome && route === "mission") {
     revealHomeMapOrigin();
     observeHomeCtaLoading(byId("map-imagery-status"));
@@ -217,22 +191,8 @@ byId("home-primary").addEventListener("keydown", event => {
     { translate: "4px" }, { translate: "7px" },
   ], { duration: 140, easing: "ease-out" });
 });
-byId("home").addEventListener("pointermove", event => {
-  if (!allowMotion.matches || !finePointer.matches || event.pointerType !== "mouse") return;
-  const x = event.clientX / innerWidth * 2 - 1;
-  const y = event.clientY / innerHeight * 2 - 1;
-  homeScene.style.setProperty("--home-pointer-x", `${(x * 3.5).toFixed(2)}px`);
-  homeScene.style.setProperty("--home-pointer-y", `${(y * 2.5).toFixed(2)}px`);
-});
-byId("home").addEventListener("pointerleave", resetParallax);
 allowMotion.addEventListener("change", () => {
-  resetParallax();
-  if (!allowMotion.matches) {
-    resizeAnimation?.cancel();
-    clearHomeCta();
-  }
+  if (!allowMotion.matches) clearHomeCta();
 });
-finePointer.addEventListener("change", resetParallax);
-new ResizeObserver(easeSceneResize).observe(homeBackdrop);
 window.addEventListener("hashchange", navigate);
 navigate();

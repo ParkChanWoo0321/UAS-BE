@@ -60,11 +60,30 @@ body[data-view="home"] .patrol-backdrop::after {
   inset: 0;
 }
 
-.patrol-quay-access {
-  opacity: min(
-    clamp(0, (var(--quay-distance) - var(--quay-door-hidden)) / var(--quay-door-length), 1),
-    clamp(0, (100 - var(--quay-distance)) / var(--quay-side-exit, 1), 1)
-  );
+/* Repaint the photographed foreground objects in front of the moving figures. */
+.patrol-quay-facade--pier-cargo {
+  clip-path: polygon(26.682% 22.332%, 28.518% 22.102%, 29.987% 22.447%, 30.599% 23.139%, 30.354% 23.945%, 28.641% 24.061%, 26.805% 23.830%);
+}
+.patrol-quay-facade--alley {
+  clip-path: polygon(17.747% 27.057%, 19.583% 27.057%, 21.909% 27.518%, 22.031% 29.707%, 20.930% 30.053%, 17.625% 29.707%);
+}
+.patrol-quay-facade--office-cargo {
+  clip-path: polygon(10.281% 58.977%, 14.076% 59.207%, 13.831% 61.051%, 13.464% 62.549%, 12.240% 63.125%, 10.159% 62.664%);
+}
+.patrol-quay-facade--yard-cargo {
+  clip-path: polygon(12.240% 71.307%, 13.953% 71.422%, 14.688% 71.883%, 14.810% 74.648%, 14.565% 76.377%, 12.362% 76.492%, 11.872% 75.225%, 11.995% 72.920%);
+}
+.patrol-quay-facade--yard-shed {
+  clip-path: polygon(2.203% 72.920%, 3.427% 71.307%, 7.221% 70.846%, 8.445% 70.846%, 8.690% 72.113%, 8.445% 74.879%, 7.956% 75.916%, 6.120% 76.377%, 2.938% 76.377%, 2.081% 75.455%);
+}
+.patrol-quay-facade--yard-parked-west {
+  clip-path: polygon(5.508% 69.693%, 6.242% 69.002%, 6.609% 67.389%, 7.221% 66.812%, 8.568% 66.697%, 9.057% 67.158%, 9.424% 68.080%, 8.568% 69.117%, 8.078% 70.500%, 6.732% 70.961%, 5.630% 70.615%);
+}
+.patrol-quay-facade--yard-parked-east {
+  clip-path: polygon(13.953% 66.006%, 15.544% 65.545%, 16.523% 66.006%, 16.646% 68.541%, 15.911% 69.348%, 15.544% 70.270%, 14.565% 70.730%, 13.708% 70.500%, 13.708% 68.887%, 13.953% 67.850%);
+}
+.patrol-quay-facade--office-access {
+  clip-path: polygon(9.057% 53.676%, 10.648% 53.791%, 11.138% 55.059%, 11.383% 56.672%, 11.016% 57.479%, 9.547% 58.285%, 9.057% 58.170%);
 }
 
 .patrol-quay-facade, .patrol-city-occlusion {
@@ -72,6 +91,10 @@ body[data-view="home"] .patrol-backdrop::after {
   inset: 0;
   background: url("alt/patrol-city-port.webp") left bottom / 188% 118% no-repeat;
   filter: saturate(1.18);
+}
+
+.patrol-quay-facade--terminal-roof {
+  clip-path: polygon(13.586% 31.090%, 18.359% 30.168%, 18.849% 32.242%, 13.219% 32.818%);
 }
 
 .patrol-quay-facade--terminal {
@@ -186,28 +209,30 @@ body[data-view="home"] .patrol-backdrop::after {
 }
 
 .patrol-quay-worker-shadow {
-  width: clamp(5.4px, .78cqw, 11px);
-  aspect-ratio: 1.65;
-  offset-anchor: 28% 39%;
-  background: radial-gradient(ellipse at 41% 52%, #142433a8, #26384a70 43%, transparent 74%);
-  filter: blur(.4px);
-  opacity: calc(.91 - .32 * var(--harbor-dusk, 0));
+  width: clamp(5.4px, .68cqw, 9px);
+  aspect-ratio: 2.4;
+  offset-anchor: 30% 40%;
+  background:
+    radial-gradient(ellipse 33% 43% at 30% 40%, #293439a8, transparent),
+    radial-gradient(ellipse 49% 48% at 49% 50%, #36404469, transparent);
+  filter: blur(.36px);
+  opacity: calc(.83 - .25 * var(--harbor-dusk, 0));
 }
 
 .patrol-quay-worker {
   width: clamp(4.6px, .60cqw, 8px);
   aspect-ratio: .49;
   offset-anchor: 50% 98%;
-  filter: brightness(calc(.94 - .24 * var(--harbor-dusk, 0)));
+  filter: blur(.29px) brightness(calc(.96 - .21 * var(--harbor-dusk, 0)));
 }
 
 .patrol-quay-worker-torso {
   position: absolute;
   inset: 0 -7% 30%;
   background:
-    radial-gradient(ellipse 28% 27% at 52% 14%, #d6c3a8 31%, #b29d82 61%, transparent 100%),
-    linear-gradient(91deg, transparent 32%, #dec88a 34% 42%, transparent 44%) 0 53% / 100% 18% no-repeat,
-    linear-gradient(100deg, #5e635c 3% 22%, var(--quay-vest, #c59c62) 30% 78%, #50585d 86%);
+    radial-gradient(ellipse 28% 25% at 52% 14%, #b9ac95 22%, #9b8c77 62%, transparent 100%),
+    linear-gradient(91deg, transparent 32%, #b4a689 34% 42%, transparent 44%) 0 53% / 100% 18% no-repeat,
+    linear-gradient(105deg, #61665f 10%, var(--quay-vest, #a69576) 40% 57%, #5d6465 97%);
   clip-path: polygon(35% 0, 67% 0, 77% 27%, 69% 33%, 88% 45%, 100% 82%, 79% 86%, 73% 66%,
     69% 100%, 30% 100%, 26% 65%, 18% 85%, 3% 76%, 12% 45%, 34% 33%, 26% 25%);
   translate: 0 calc(-.42px * abs(var(--quay-stride)) * var(--quay-effort));
@@ -220,7 +245,7 @@ body[data-view="home"] .patrol-backdrop::after {
   left: 48%;
   width: 26%;
   height: 39%;
-  background: linear-gradient(#354555 0 82%, #253344 83%);
+  background: linear-gradient(#4e585e 0 70%, #3e484c 92%);
   border-radius: 24% 20% 48% 42%;
   transform-origin: 50% 10%;
   rotate: calc(var(--quay-stride) * var(--quay-effort) * var(--quay-heading, 1) * 18deg);
@@ -228,7 +253,7 @@ body[data-view="home"] .patrol-backdrop::after {
 
 .patrol-quay-worker-leg--far {
   left: 27%;
-  background: linear-gradient(#475461 0 81%, #2b3945 82%);
+  background: linear-gradient(#535c60 0 70%, #434d50 92%);
   rotate: calc(var(--quay-stride) * var(--quay-effort) * var(--quay-heading, 1) * -16deg);
 }
 
@@ -242,7 +267,6 @@ body[data-view="home"] .patrol-backdrop::after {
   --city-nose-angle: 99deg;
   --city-depth: calc((100 - var(--quay-distance)) / 100);
   --city-perspective: clamp(.14, calc(var(--city-depth) * 1.35 - .1), 1.12);
-  opacity: clamp(0, calc((100 - var(--quay-distance)) / 9), 1);
 }
 
 .patrol-city-car[data-kind="truck"] {
@@ -321,34 +345,41 @@ body[data-view="home"] .patrol-backdrop::after {
     curve to 19.1427% 28.3588% with 19.0938% 27.6443% / 19.1427% 28.0592%);
 }
 
+.patrol-quay-worker--pier {
+  --quay-vest: #978f78;
+  --quay-path: shape(from 25.703% 24.176%,
+    curve to 27.539% 24.291% with 26.193% 24.406% / 26.805% 24.406%,
+    curve to 28.641% 23.600% with 28.273% 24.176% / 28.518% 24.061%);
+}
+
+.patrol-quay-worker--pier .patrol-quay-worker { width: clamp(2.8px, .34cqw, 5px); }
+.patrol-quay-worker--pier .patrol-quay-worker-shadow { width: clamp(4px, .51cqw, 7px); }
+
 .patrol-quay-worker--title {
-  --quay-vest: #cfa660;
-  --quay-door-hidden: 5;
-  --quay-door-length: 10;
-  --quay-side-exit: 9;
-  --quay-path: shape(from 15.667% 36.160%,
+  --quay-vest: #a89170;
+  --quay-path: shape(from 15.667% 35.699%,
     curve to 15.667% 38.580% with 15.911% 37.197% / 15.911% 37.889%,
     curve to 14.688% 40.309% with 15.544% 39.110% / 15.177% 39.617%,
     curve to 13.464% 43.766% with 14.320% 41.346% / 13.708% 42.729%,
-    curve to 11.505% 44.111% with 12.484% 44.111% / 11.750% 44.111%);
+    curve to 10.526% 44.227% with 12.484% 44.111% / 11.750% 44.227%);
 }
 
 .patrol-quay-worker--alley {
-  --quay-vest: #baa362;
-  --quay-door-hidden: 1;
-  --quay-door-length: 13;
-  --quay-path: shape(from 15.911% 30.514%,
-    curve to 16.279% 28.670% with 15.973% 29.822% / 16.085% 29.166%,
-    curve to 17.870% 27.287% with 16.891% 27.863% / 17.258% 27.518%);
+  --quay-vest: #91917c;
+  /* Use the walkway on the west side of the waterfront store. */
+  --quay-path: shape(from 15.911% 32.934%,
+    curve to 16.156% 29.822% with 15.911% 32.012% / 16.034% 30.859%,
+    curve to 16.279% 27.748% with 16.156% 29.016% / 16.401% 28.324%);
 }
 
 .patrol-quay-worker--office {
-  --quay-vest: #bfae7b;
-  --quay-door-hidden: 3;
-  --quay-door-length: 15;
-  --quay-path: shape(from 13.953% 60.936%,
-    curve to 15.299% 58.516% with 14.443% 60.129% / 15.177% 59.140%,
-    curve to 14.565% 56.787% with 15.422% 57.940% / 14.932% 57.479%);
+  --quay-vest: #9d9a82;
+  /* Leave the warehouse shadow and follow the paved strip beside the blue office. */
+  --quay-path: shape(from 10.159% 56.672%,
+    curve to 12.362% 56.211% with 10.771% 56.211% / 11.505% 55.980%,
+    curve to 13.586% 57.363% with 12.974% 56.326% / 13.341% 56.902%,
+    curve to 14.565% 60.129% with 13.953% 58.055% / 14.565% 59.207%,
+    curve to 14.932% 61.512% with 14.688% 60.590% / 14.932% 60.936%);
 }
 
 .patrol-quay-vehicle--lower {
@@ -375,24 +406,25 @@ body[data-view="home"] .patrol-backdrop::after {
 }
 
 .patrol-quay-worker--lower {
-  --quay-vest: #c79962;
-  --quay-door-hidden: 4;
-  --quay-door-length: 10;
-  /* The clear passage between the two container rows leads to the workshop pavement. */
-  --quay-path: shape(from 14.932% 71.998%,
-    curve to 14.198% 71.307% with 14.932% 71.434% / 14.810% 71.330%,
-    curve to 11.260% 71.076% with 13.586% 71.307% / 12.117% 71.087%,
-    curve to 8.751% 71.191% with 10.159% 70.984% / 9.302% 70.961%);
+  --quay-vest: #9c856e;
+  /* Cross in the open gap north of the cabins, between rows of parked vehicles. */
+  --quay-path: shape(from 14.565% 68.887%,
+    curve to 13.096% 70.154% with 14.198% 69.578% / 13.708% 70.270%,
+    curve to 10.036% 70.270% with 12.240% 70.039% / 10.893% 70.154%,
+    curve to 7.221% 69.809% with 9.057% 70.270% / 7.711% 70.154%);
 }
 
 .patrol-quay-worker--berth {
-  --quay-vest: #a6a26e;
-  --quay-path: shape(from 16.095% 80.180%,
-    curve to 15.483% 85.711% with 15.911% 81.678% / 15.667% 83.752%,
-    curve to 12.117% 88.016% with 14.932% 86.748% / 13.831% 87.785%,
-    line to 3.917% 87.900%,
-    curve to 2.081% 89.859% with 2.938% 87.900% / 2.203% 88.822%,
-    curve to 2.203% 102.305% with 1.958% 94.238% / 2.203% 98.617%);
+  --quay-vest: #90947c;
+  /* Follow the warehouse side of the apron, clear of the truck lane. */
+  --quay-path: shape(from 7.466% 75.686%,
+    curve to 7.344% 78.682% with 7.589% 76.838% / 7.466% 77.875%,
+    curve to 5.997% 82.830% with 7.221% 80.064% / 6.977% 81.562%,
+    curve to 4.529% 86.172% with 5.630% 84.098% / 5.018% 85.135%,
+    curve to 3.060% 87.439% with 4.161% 86.748% / 3.549% 87.209%,
+    curve to 1.224% 89.629% with 2.081% 87.670% / 1.469% 88.361%,
+    curve to 0.857% 93.432% with 0.979% 90.781% / 0.857% 92.049%,
+    line to 1.102% 102.881%);
 }
 
 @keyframes patrol-quay-step {
@@ -411,7 +443,7 @@ body[data-view="home"] .patrol-backdrop::after {
   transform-origin: 50% 57.2917%;
   --traffic-depth: 1;
   scale: var(--traffic-depth) calc(var(--traffic-depth) * var(--traffic-vertical-scale, 1));
-  filter: blur(.43px) saturate(.93) brightness(calc(1.07 - .2 * var(--harbor-dusk, 0)));
+  filter: blur(.47px) saturate(.89) brightness(calc(1 - .21 * var(--harbor-dusk, 0)));
 }
 
 .patrol-quay-vehicle--title, .patrol-quay-vehicle--lower { --axle-station: calc(var(--quay-distance) * 1%); }
