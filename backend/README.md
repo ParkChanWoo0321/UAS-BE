@@ -3,7 +3,7 @@
 ## 다른 PC에 설치
 
 1. 원본 UAS 프로젝트를 준비하고 이 저장소의 `backend/`를 원본 프로젝트 루트에 복사합니다. `worlds/`, `models/`, `backend/`가 나란히 있어야 합니다.
-2. MySQL 서버를 시작하고 사용할 데이터베이스 이름과 계정을 준비합니다. 이 계정에는 해당 데이터베이스의 테이블 생성·조회·추가·수정·삭제 권한이 필요합니다. 구버전 촬영 테이블을 업데이트할 때는 해당 테이블의 `ALTER` 권한도 필요합니다.
+2. MySQL 서버를 시작하고 사용할 데이터베이스 이름과 계정을 준비합니다. 이 계정에는 해당 데이터베이스의 테이블 생성·조회·추가·수정·삭제 권한과 외래키를 설정할 `REFERENCES` 권한이 필요합니다. 기존 테이블을 업데이트하는 계정에는 `ALTER` 권한도 필요합니다.
 3. 프로젝트 루트에서 다음 명령을 실행합니다.
 
 ```bash
@@ -17,7 +17,8 @@ Python 3.10~3.13과 해당 버전의 Ubuntu `venv` 패키지가 필요합니다.
 ## 원래 시뮬레이터와 연결
 
 - 기존 `~/.local/bin/maritime`이 있는 PC는 그 실행기를 사용합니다. Docker 컨테이너는 프로젝트 디렉터리를 호스트와 **동일한 절대 경로**로 읽을 수 있어야 합니다.
-- ROS 2 Humble, PX4 SITL, Micro XRCE-DDS Agent와 Gazebo Harmonic을 Ubuntu에 직접 설치한 PC는 포함된 `native-runtime`을 사용합니다. 데스크톱 로그인 세션에서 실행하세요. 원래 프로젝트에서 사용한 ROS 환경과 워크스페이스에 `px4_msgs`, `cv_bridge`, `ros_gz_bridge`, Gazebo Python 바인딩 및 감지용 Python 패키지가 있어야 합니다. 콘솔이 자체 임무를 시작하므로 수동 실행 중인 이전 비행은 먼저 종료하세요.
+- ROS 2 Humble, PX4 SITL, Micro XRCE-DDS Agent와 Gazebo Harmonic을 Ubuntu에 직접 설치한 PC는 포함된 `native-runtime`을 사용할 수 있습니다. 데스크톱 로그인 세션에서 실행하세요. 원래 프로젝트에서 사용한 ROS 환경과 워크스페이스에 `px4_msgs`, `cv_bridge`, `ros_gz_bridge`, Gazebo Python 바인딩 및 감지용 Python 패키지가 있어야 합니다. 콘솔이 자체 임무를 시작하므로 수동 실행 중인 이전 비행은 먼저 종료하세요.
+- 실행 로그와 임시 촬영 폴더의 기본 위치는 `~/maritime-setup`입니다. 다른 경로를 사용하는 Ubuntu 네이티브 환경에서는 `MARITIME_RUNTIME_ROOT`로 지정할 수 있습니다.
 - QGroundControl은 실행 가능한 기존 설치나 AppImage를 찾습니다. 다른 위치에 설치했다면 실행 전에 `export MARITIME_QGC="/절대/경로/QGroundControl.AppImage"`로 지정하세요. 지상국의 기압 입력 관련 수정은 [QGroundControl 안내](qgroundcontrol/README.md)에 있습니다.
 - 학습·자동 촬영은 초기 가중치 `ChineseFishingVessel_ws/yolov8n.pt`를 사용합니다. 다른 위치의 모델은 `MARITIME_TRAINING_WEIGHTS`로 지정하세요. 기존 학습 Python 환경을 쓰려면 `MARITIME_TRAINING_PYTHON`에 그 인터프리터의 절대 경로를 지정할 수 있습니다.
 
@@ -40,6 +41,52 @@ print(check.get("renderer", "점검 전"), "고화질 카메라:", check.get("ha
 ```
 
 기존 PC에 덮어쓸 때는 로컬 학습·라벨·가중치가 있는 `backend/.training-data/`를 보관하세요. 학습 절차는 [학습 안내](TRAINING.md)에 있습니다.
+
+## 데이터베이스 확인
+
+### MySQL Workbench
+
+서비스와 같은 MySQL 서버에 연결하고, 첫 실행 때 지정한 스키마에서 `maritime_console_`로 시작하는 테이블을 열면 됩니다. 저장된 임무는 `maritime_console_missions`, 시뮬레이션 실행 이력은 `maritime_console_runs`에서 확인할 수 있습니다.
+
+```sql
+SELECT id, name, north, east, altitude
+FROM maritime_console_missions
+ORDER BY id DESC;
+
+SELECT id, phase, active, started_at
+FROM maritime_console_runs
+ORDER BY id DESC;
+```
+
+사진과 영상의 파일 조각은 `maritime_console_capture_media.data`에 `MEDIUMBLOB`으로 저장합니다. Workbench에서는 `OCTET_LENGTH(data)`로 조각의 바이트 수를 확인할 수 있습니다. 파일 재생은 웹의 **촬영 기록**에서 엽니다.
+
+### 기존 MySQL 테이블에 외래키 추가
+
+빈 DB에서 시작하면 백엔드가 테이블을 생성할 때 외래키 3개도 함께 만듭니다. 기존 설치를 업그레이드할 때는 백엔드를 멈추고 Workbench에서 서비스 스키마를 선택한 뒤, 아래 중 아직 적용되지 않은 문장을 한 번 실행합니다.
+
+```sql
+ALTER TABLE maritime_console_run_points
+  ADD CONSTRAINT fk_console_run_points_run
+  FOREIGN KEY (run_id) REFERENCES maritime_console_runs (id)
+  ON DELETE RESTRICT;
+
+ALTER TABLE maritime_console_captures
+  ADD CONSTRAINT fk_console_captures_run
+  FOREIGN KEY (run_id) REFERENCES maritime_console_runs (id)
+  ON DELETE RESTRICT;
+
+ALTER TABLE maritime_console_capture_media
+  ADD CONSTRAINT fk_console_capture_media_capture
+  FOREIGN KEY (run_id, capture_id)
+  REFERENCES maritime_console_captures (run_id, id)
+  ON DELETE CASCADE;
+```
+
+Workbench에서 각 테이블의 **Foreign Keys** 탭을 열면 제약을 확인할 수 있습니다. 기존 데이터에 참조할 부모 행이 빠져 있으면 해당 제약 추가가 실패하므로 연결을 확인한 뒤 다시 적용합니다.
+
+### SQLite 학습 DB
+
+DB Browser for SQLite에서 `backend/.training-data/training.sqlite3`를 열면 **Browse Data**로 테이블을 보고 **Execute SQL**에서 쿼리를 실행할 수 있습니다. `job`은 학습 이력, `sample.annotation`은 이미지별 라벨, `job_source`는 각 학습에 사용한 원본 자료를 기록합니다. `MARITIME_TRAINING_DIR`을 지정한 환경에서는 그 폴더의 `training.sqlite3`를 엽니다.
 
 
 ## 이 PC에서 사용한 Docker 구성
