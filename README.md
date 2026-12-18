@@ -2,7 +2,7 @@
 
 ALT(AEROSPACE LARGE LANGUAGE MODEL TECH)는 해안 순찰 시뮬레이션을 브라우저에서 실행하고 관제하는 웹 콘솔입니다. 지도에서 임무 목표를 정해 PX4 기체를 띄우고, Gazebo 짐벌 카메라로 선박을 확인합니다. 남긴 비행 경로와 촬영 기록은 실행 번호로 다시 열 수 있고, 촬영 사진을 선박 탐지 모델의 학습 자료로 사용할 수 있습니다.
 
-![ALT 로고와 임무 관제 진입 버튼이 보이는 Maritime Surveillance UAS 홈](docs/portfolio/home.webp)
+![ALT 로고와 임무 관제 진입 버튼이 보이는 Maritime Surveillance UAS 홈](https://raw.githubusercontent.com/ParkChanWoo0321/UAS-BE/55bf06f3f0254eeda97053fd3903d5d6505cbc63/docs/portfolio/home.webp)
 
 ## 실행하기
 
@@ -24,35 +24,35 @@ bash backend/start.sh
 
 **임무 관제**에서 목표점을 클릭하거나 북쪽·동쪽 좌표와 목표 고도를 입력합니다. 자주 쓰는 값은 **저장된 임무**에 이름을 붙여 보관할 수 있습니다. **시뮬레이션 시작**을 누르면 백엔드가 Gazebo와 PX4를 실행하고, 위치·센서와 필요한 촬영 환경을 확인한 뒤 이륙을 승인합니다. 웹 지도에 현재 기체 위치와 이동 경로가 그려지고, 순찰을 마칠 때 **귀환**을 요청할 수 있습니다.
 
-![임무 관제 화면에서 현재 기체 좌표, 비행 경로, 짐벌 카메라를 표시하는 예시](docs/portfolio/mission-control.webp)
+![임무 관제 화면에서 현재 기체 좌표, 비행 경로, 짐벌 카메라를 표시하는 예시](https://raw.githubusercontent.com/ParkChanWoo0321/UAS-BE/55bf06f3f0254eeda97053fd3903d5d6505cbc63/docs/portfolio/mission-control.webp)
 
 ### 짐벌 카메라와 선박 탐지
 
 지도 위 카메라를 클릭하면 영상을 확대할 수 있습니다. 순찰 중 선박을 감지하면 카메라 위에 탐지 박스와 선박 수가 표시됩니다. 자동 촬영이 켜져 있으면 감지 순간의 사진과 이어지는 짧은 영상을 촬영 기록에 저장합니다.
 
-![확대된 짐벌 카메라 화면과 선박 탐지 박스](docs/portfolio/live-ship-detection.png)
+![확대된 짐벌 카메라 화면과 선박 탐지 박스](https://raw.githubusercontent.com/ParkChanWoo0321/UAS-BE/55bf06f3f0254eeda97053fd3903d5d6505cbc63/docs/portfolio/live-ship-detection.png)
 
 ### 실행 이력과 촬영 기록
 
 **실행 이력**에서 날짜·실행 번호·비행 상태로 검색하고 현재 페이지를 CSV로 저장할 수 있습니다. **상세 보기**에서는 비행 경로, 진행 단계, 촬영 지점을 같은 실행 번호로 확인합니다.
 
-![실행 이력 상세의 비행 경로 지도와 단계별 시각](docs/portfolio/mission-result.webp)
+![실행 이력 상세의 비행 경로 지도와 단계별 시각](https://raw.githubusercontent.com/ParkChanWoo0321/UAS-BE/55bf06f3f0254eeda97053fd3903d5d6505cbc63/docs/portfolio/mission-result.webp)
 
 **촬영 기록**에서는 날짜나 실행 번호로 촬영을 찾아 사진을 열고 영상을 재생합니다. 영상 이름을 수정하거나 촬영 기록을 삭제할 수 있고, **학습 자료로 보내기**를 누르면 해당 촬영의 사진을 모델 학습에 등록할 수 있습니다.
 
-![촬영 기록의 검색 조건, 선박 사진, 영상 보기와 학습 자료 등록 버튼](docs/portfolio/capture-records.webp)
+![촬영 기록의 검색 조건, 선박 사진, 영상 보기와 학습 자료 등록 버튼](https://raw.githubusercontent.com/ParkChanWoo0321/UAS-BE/55bf06f3f0254eeda97053fd3903d5d6505cbc63/docs/portfolio/capture-records.webp)
 
 ### 학습 자료와 모델 비교
 
 **모델 학습**에서 사진과 영상을 여러 개 올리거나 폴더를 선택합니다. 사진과 영상에서 추출한 프레임에 선박 박스를 그려 저장하고, 라벨링한 이미지로 학습을 실행합니다. 학습에 사용한 자료를 삭제하면 관련 결과가 **재학습 필요**로 표시됩니다. 현재 모델이 영향을 받으면 다음 순찰에는 기본 모델을 사용합니다. [업로드·라벨링·재학습 안내](backend/TRAINING.md)
 
-![모델 학습 화면의 자료 등록과 학습 실행 패널](docs/portfolio/training.webp)
+![모델 학습 화면의 자료 등록과 학습 실행 패널](https://raw.githubusercontent.com/ParkChanWoo0321/UAS-BE/55bf06f3f0254eeda97053fd3903d5d6505cbc63/docs/portfolio/training.webp)
 
-![선박 이미지를 확대해 박스 라벨을 확인하고 수정하는 화면](docs/portfolio/ship-labeling.webp)
+![선박 이미지를 확대해 박스 라벨을 확인하고 수정하는 화면](https://raw.githubusercontent.com/ParkChanWoo0321/UAS-BE/55bf06f3f0254eeda97053fd3903d5d6505cbc63/docs/portfolio/ship-labeling.webp)
 
 학습 이력의 **모델 비교**에서는 동일한 검증 이미지에 대한 기본 모델과 학습 모델의 탐지 결과를 나란히 볼 수 있습니다.
 
-![하나의 검증 이미지에서 두 모델의 탐지 결과를 비교하는 화면 예시](docs/portfolio/model-comparison.webp)
+![하나의 검증 이미지에서 두 모델의 탐지 결과를 비교하는 화면 예시](https://raw.githubusercontent.com/ParkChanWoo0321/UAS-BE/55bf06f3f0254eeda97053fd3903d5d6505cbc63/docs/portfolio/model-comparison.webp)
 
 ## 연결 구조
 
