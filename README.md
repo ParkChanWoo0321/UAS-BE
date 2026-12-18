@@ -1,8 +1,8 @@
-# Maritime Surveillance UAS · UAS-BE
+# ALT · Maritime Surveillance UAS
 
-해안 순찰 시뮬레이션을 브라우저에서 실행하고 관제하는 웹 콘솔입니다. 지도에서 임무 목표를 정해 PX4 기체를 띄우고, Gazebo 짐벌 카메라로 선박을 확인합니다. 남긴 비행 경로와 촬영 기록은 실행 번호로 다시 열 수 있고, 촬영 사진을 선박 탐지 모델의 학습 자료로 사용할 수 있습니다.
+ALT(AEROSPACE LARGE LANGUAGE MODEL TECH)는 해안 순찰 시뮬레이션을 브라우저에서 실행하고 관제하는 웹 콘솔입니다. 지도에서 임무 목표를 정해 PX4 기체를 띄우고, Gazebo 짐벌 카메라로 선박을 확인합니다. 남긴 비행 경로와 촬영 기록은 실행 번호로 다시 열 수 있고, 촬영 사진을 선박 탐지 모델의 학습 자료로 사용할 수 있습니다.
 
-![해안 월드와 임무 관제 진입 버튼이 보이는 Maritime Surveillance UAS 홈](docs/portfolio/home.webp)
+![ALT 로고와 임무 관제 진입 버튼이 보이는 Maritime Surveillance UAS 홈](docs/portfolio/home.webp)
 
 ## 실행하기
 
