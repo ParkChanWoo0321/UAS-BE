@@ -1,4 +1,4 @@
-# ALT · Maritime Surveillance UAS
+# ALT
 
 ALT(AEROSPACE LARGE LANGUAGE MODEL TECH)는 해안 순찰 시뮬레이션을 브라우저에서 실행하고 관제하는 웹 콘솔입니다. 지도에서 임무 목표를 정해 PX4 기체를 띄우고, Gazebo 짐벌 카메라로 선박을 확인합니다. 남긴 비행 경로와 촬영 기록은 실행 번호로 다시 열 수 있고, 촬영 사진을 선박 탐지 모델의 학습 자료로 사용할 수 있습니다.
 
