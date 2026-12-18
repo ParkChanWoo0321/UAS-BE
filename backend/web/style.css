@@ -176,10 +176,12 @@ body:is(:not([data-view]), [data-view="home"]) .app-header {
   content: "";
 }
 .brand-emblem img { width: 50px; height: auto; transition: scale var(--motion-standard) var(--motion-ease); }
-.brand-wordmark {
-  min-width: 0;
-  font: 700 clamp(14px, 1.35vw, 20px)/1.15 "Space Grotesk", sans-serif;
-  overflow-wrap: anywhere;
+.brand-name { display: grid; gap: 2px; min-width: 0; }
+.brand-wordmark { font: 700 26px/1 "Space Grotesk", sans-serif; }
+.brand-tagline {
+  color: var(--header-muted);
+  font: 700 clamp(8px, .7vw, 10px)/1.2 "Space Grotesk", sans-serif;
+  letter-spacing: .035em;
 }
 .workspace-tabs {
   --tabs-gap: 12px;
@@ -333,18 +335,22 @@ body[data-view="home"] .patrol-backdrop::after { opacity: calc(1 - .22 * var(--h
   left: 73.63%; top: 34.1%;
   width: 1.48%;
   aspect-ratio: .9;
+  display: grid;
+  grid-template-rows: minmax(0, 3fr) minmax(0, 1fr);
+  gap: 3%;
   translate: -50% -50%;
   transform: skewX(-14deg) rotate(5deg);
   opacity: .95;
   mix-blend-mode: multiply;
 }
-.patrol-tail-mark::before {
-  display: block;
-  height: 72.75%;
+.patrol-tail-mark::before, .patrol-tail-mark::after {
   content: "";
-  background: url("alt/alt-logo-source.png") 50.234% 37.101% / 264.615% 181.56% no-repeat;
+  background: url("alt/alt-logo-source.png") no-repeat;
   filter: brightness(1.065) contrast(1.08);
 }
+/* Crop the emblem and ALT letters from the supplied logo. */
+.patrol-tail-mark::before { background-size: 264.615% 181.56%; background-position: 50.234% 37.101%; }
+.patrol-tail-mark::after { background-size: 393.143% 936.585%; background-position: 50.585% 80.466%; }
 .home-copy h1 {
   font: 700 clamp(34px, 4.17vw, 68px)/1.08 "Space Grotesk", sans-serif;
   letter-spacing: -.035em;
@@ -826,7 +832,7 @@ dialog.flight-camera-dialog {
 @media (max-width: 420px) {
   .app-header { padding-inline: 12px; gap: 0 8px; }
   .brand { gap: 3px; }
-  .brand-wordmark { font-size: 12px; }
+  .brand-wordmark { font-size: 22px; }
   .brand-emblem, .brand-emblem img { width: 40px; }
   .connections { grid-template-columns: repeat(2, minmax(95px, auto)); }
   .connection-card { column-gap: 7px; }

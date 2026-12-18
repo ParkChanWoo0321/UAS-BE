@@ -4,10 +4,10 @@ import { setHomeOverviewVisible } from "./home-overview.js?v=recent-card";
 import { setHomePatrolVisible } from "./home-patrol.js?v=paved-lanes";
 import { pulseRecentArrow } from "./home-feedback.js?v=harbor-finish";
 
-const projectName = "Maritime Surveillance UAS";
+const projectName = "ALT";
 
 const routes = {
-  home: ["home", "home-tab", "home-title", projectName],
+  home: ["home", "home-tab", "home-title", "Maritime Surveillance UAS"],
   mission: ["mission", "mission-tab", "mission-title", "임무 관제"],
   "saved-missions": ["saved-missions", "mission-tab", "mission-library-title", "저장된 임무"],
   history: ["history", "mission-tab", "history-title", "실행 이력"],
@@ -97,7 +97,7 @@ function navigate() {
   }
   document.body.dataset.view = view;
   setHomeOverviewVisible(view === "home");
-  document.title = route === "home" ? projectName : `${title} · ${projectName}`;
+  document.title = route === "home" ? `${projectName} · ${title}` : `${title} · ${projectName}`;
   setHomePatrolVisible(view === "home");
   if (fromHome && route === "mission") {
     revealHomeMapOrigin();
